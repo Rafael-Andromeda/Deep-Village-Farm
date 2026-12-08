@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.test-dist/
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+server/data/*.db
+server/data/*.db-*

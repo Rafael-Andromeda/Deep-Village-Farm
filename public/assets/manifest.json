@@ -1,0 +1,144 @@
+{
+  "generated": "2026-12-08T18:30:44Z",
+  "maps": [
+    {
+      "key": "maps/meadow-windmill/map",
+      "path": "maps/meadow-windmill/map.tmj"
+    }
+  ],
+  "sprites": [],
+  "images": [
+    {
+      "key": "tilesets/meadow-windmill/Big Coop.",
+      "path": "tilesets/meadow-windmill/Big Coop..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Deluxe Barn.",
+      "path": "tilesets/meadow-windmill/Deluxe Barn..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Duck.",
+      "path": "tilesets/meadow-windmill/Duck..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/ElliottSeaTiles.",
+      "path": "tilesets/meadow-windmill/ElliottSeaTiles..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Festivals.zh-CN.",
+      "path": "tilesets/meadow-windmill/Festivals.zh-CN..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Floors.",
+      "path": "tilesets/meadow-windmill/Floors..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Goat.",
+      "path": "tilesets/meadow-windmill/Goat..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Mill.",
+      "path": "tilesets/meadow-windmill/Mill..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Pig.",
+      "path": "tilesets/meadow-windmill/Pig..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Sheep.",
+      "path": "tilesets/meadow-windmill/Sheep..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Silo.",
+      "path": "tilesets/meadow-windmill/Silo..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/Stable.",
+      "path": "tilesets/meadow-windmill/Stable..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/White Chicken.",
+      "path": "tilesets/meadow-windmill/White Chicken..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/White Cow.",
+      "path": "tilesets/meadow-windmill/White Cow..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/base_vibrant",
+      "path": "tilesets/meadow-windmill/base_vibrant.png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/bushes.",
+      "path": "tilesets/meadow-windmill/bushes..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/cat.",
+      "path": "tilesets/meadow-windmill/cat..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/cave_daisyextras",
+      "path": "tilesets/meadow-windmill/cave_daisyextras.png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/crops.",
+      "path": "tilesets/meadow-windmill/crops..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/desert_daisyextras",
+      "path": "tilesets/meadow-windmill/desert_daisyextras.png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/dog.",
+      "path": "tilesets/meadow-windmill/dog..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/fruitTrees.",
+      "path": "tilesets/meadow-windmill/fruitTrees..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/hoeDirtDark.",
+      "path": "tilesets/meadow-windmill/hoeDirtDark..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/horse.",
+      "path": "tilesets/meadow-windmill/horse..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/houses.",
+      "path": "tilesets/meadow-windmill/houses..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/indoor_daisyextras",
+      "path": "tilesets/meadow-windmill/indoor_daisyextras.png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/spring_daisyextras",
+      "path": "tilesets/meadow-windmill/spring_daisyextras.png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/spring_outdoorsTileSheet.zh-CN.",
+      "path": "tilesets/meadow-windmill/spring_outdoorsTileSheet.zh-CN..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/spring_town.zh-CN.",
+      "path": "tilesets/meadow-windmill/spring_town.zh-CN..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/tree1_spring.",
+      "path": "tilesets/meadow-windmill/tree1_spring..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/tree2_spring.",
+      "path": "tilesets/meadow-windmill/tree2_spring..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/tree3_spring.",
+      "path": "tilesets/meadow-windmill/tree3_spring..png"
+    },
+    {
+      "key": "tilesets/meadow-windmill/tree_palm.",
+      "path": "tilesets/meadow-windmill/tree_palm..png"
+    }
+  ]
+}

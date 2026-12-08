@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": ".",
+    "outDir": ".test-dist",
+    "declaration": false
+  },
+  "include": [
+    "src/types/crop.types.ts",
+    "src/features/farming/CropGrowth.ts",
+    "src/features/farming/FarmingActions.ts",
+    "src/features/progression/LevelSystem.ts",
+    "src/utils/random.ts"
+  ]
+}

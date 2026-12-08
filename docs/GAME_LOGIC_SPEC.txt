@@ -1,0 +1,598 @@
+DEEP VILLAGE FARM / GREENVALE — SEEDS OF RENEWAL
+GAME LOGIC SPECIFICATION (full rewrite, Pure Farming RPG)
+================================================================================
+Dokumen ini adalah SUMBER KEBENARAN TUNGGAL untuk seluruh logic gameplay,
+quest, progression, auth, dan persistence. Semua agent AI yang melanjutkan
+proyek ini WAJIB mengikuti spesifikasi di sini sebelum menulis atau mengubah
+kode. Kalau ada bentrok antara dokumen lama (NEXT_STEPS.txt versi sebelumnya)
+dengan dokumen ini, DOKUMEN INI YANG MENANG, khususnya soal story/quest
+(Pure Farming RPG — tidak ada combat, mining, fishing, menebang pohon, dungeon,
+atau perbaikan bangunan).
+
+================================================================================
+BAGIAN 0 — RINGKASAN PERUBAHAN SCOPE (dari revisi cerita)
+================================================================================
+Fitur yang DIPAKAI:
+  - Mencangkul tanah (TILL_SOIL)
+  - Menanam benih (PLANT_CROP)
+  - Menyiram tanaman (WATER_CROP)
+  - Memanen tanaman (HARVEST_CROP)
+  - Menyerahkan hasil panen ke NPC (DELIVER_ITEM)
+  - Membuka jenis benih baru (UNLOCK_SEED)
+  - Bicara dengan NPC (TALK_TO_NPC)
+  - Farming equipment & buff (rencana pengembangan, prioritas rendah)
+
+Fitur yang DIHAPUS TOTAL (jangan diimplementasi sama sekali):
+  - Pertambangan, Combat, Memancing, Menebang pohon, Menanam pohon besar,
+    Memperbaiki bangunan, Eksplorasi dungeon, Ancient Seals, Guardian fights.
+
+Bangunan (kincir angin, rumah, dll) tetap ada sebagai dekorasi/lore saja,
+BUKAN objek interaktif yang bisa diperbaiki/di-upgrade pemain.
+
+Semua quest (main, side, daily) HARUS hanya memakai 6 jenis objective type:
+  TALK_TO_NPC, TILL_SOIL, PLANT_CROP, WATER_CROP, HARVEST_CROP, DELIVER_ITEM
+
+================================================================================
+BAGIAN 1 — SISTEM WAKTU TANAM (CROP GROWTH TIMER) — PRIORITAS UTAMA
+================================================================================
+Setiap jenis crop (tanaman) punya waktu tumbuh SENDIRI-SENDIRI, tidak seragam.
+Harus berbasis waktu permainan (game time), bukan real-world wall clock,
+supaya konsisten walau player offline lama atau mempercepat waktu di game.
+
+1.1 Data model crop (src/data/crops/*.json atau *.ts)
+---------------------------------------------------------------------
+interface CropDefinition {
+  id: string;                 // "carrot", "potato", "tomato", "watermelon", dst
+  displayName: string;
+  village: "meadow-windmill" | "hidden-oasis" | "hot-spring-pine";
+  seedItemId: string;         // item benih yang dipakai saat PLANT_CROP
+  harvestItemId: string;      // item hasil panen
+  growthStages: number;       // jumlah tahap visual (biasanya sama dgn jumlah
+                               // frame di spritesheet crops.json, misal 5 tahap)
+  stageDurationMinutes: number[]; // DURASI PER TAHAP, dalam menit GAME TIME,
+                               // panjang array harus == growthStages.
+                               // Index 0 = waktu dari "baru ditanam" ke tahap 1,
+                               // dst, sampai tahap terakhir = siap panen.
+                               // CONTOH (draft balancing, boleh disesuaikan):
+                               //   carrot:    [60, 60, 60, 60, 60]   -> total 300 menit game time
+                               //   potato:    [80, 80, 80, 80]       -> total 320
+                               //   tomato:    [90, 90, 90, 90, 90]   -> total 450
+                               //   radish:    [40, 40, 40]           -> total 120 (cepat)
+                               //   corn:      [120,120,120,120,120,120] -> total 720 (lambat)
+                               //   watermelon (oasis): [150,150,150,150,150,150,150] -> 1050
+                               //   herbal (hot spring): [100,100,100,100] -> 400
+  waterRequiredPerStage: number; // berapa kali disiram per tahap agar growth
+                               // timer tahap itu berjalan normal. Default 1.
+  witherIfNotWateredHours: number; // kalau TIDAK disiram sama sekali melebihi
+                               // X jam game time berturut-turut, crop layu
+                               // (status WITHERED, tidak bisa dipanen, harus
+                               // dicabut ulang). Default per crop, misal 24.
+  regrowable: boolean;        // true untuk crop yang bisa dipanen berkali-kali
+                               // tanpa tanam ulang (misal tomat, semangka gaya
+                               // Stardew), false untuk sekali panen lalu mati
+                               // (wortel, kentang, lobak).
+  regrowthDurationMinutes?: number; // kalau regrowable=true, waktu dari panen
+                               // ke siap panen berikutnya.
+  seasonLocked?: string[];    // opsional, kalau nanti mau ada sistem musim;
+                               // untuk sekarang boleh dikosongkan/diabaikan.
+}
+
+1.2 State per petak tanah (farm tile / plot)
+---------------------------------------------------------------------
+interface FarmPlotState {
+  plotId: string;              // unique per petak, misal "meadow:plot:12_7"
+  tilled: boolean;             // sudah dicangkul atau belum
+  cropId: string | null;       // crop apa yang ditanam, null kalau kosong
+  plantedAtGameMinute: number; // timestamp game-time absolut saat PLANT_CROP
+  currentStage: number;        // 0..growthStages
+  lastWateredAtGameMinute: number | null;
+  wateredStagesCount: number;  // berapa kali disiram sejak masuk tahap ini
+  status: "empty" | "growing" | "ready_to_harvest" | "withered";
+  harvestCountSinceReplant: number; // buat crop regrowable
+}
+
+1.3 Logic update tiap tick (dijalankan oleh TimeSystem, bukan per-frame,
+    cukup tiap kali game-minute bertambah, supaya hemat CPU)
+---------------------------------------------------------------------
+Pseudocode CropGrowth.update(plot, currentGameMinute, cropDef):
+  if plot.status != "growing": return
+
+  minutesSincePlanted = currentGameMinute - plot.plantedAtGameMinute
+  stageBoundaries = cumulative sum dari cropDef.stageDurationMinutes
+
+  // cek layu dulu: kalau belum disiram lebih dari witherIfNotWateredHours*60
+  // menit SEJAK lastWateredAtGameMinute (atau sejak ditanam kalau belum
+  // pernah disiram sama sekali), ubah status jadi "withered" dan STOP growth.
+  minutesSinceWatered = currentGameMinute - (plot.lastWateredAtGameMinute ?? plot.plantedAtGameMinute)
+  if minutesSinceWatered > cropDef.witherIfNotWateredHours * 60:
+      plot.status = "withered"
+      return
+
+  // tentukan currentStage berdasarkan waktu DAN syarat air per tahap.
+  // Growth tahap TIDAK maju kalau wateredStagesCount untuk tahap saat ini
+  // belum memenuhi cropDef.waterRequiredPerStage — artinya waktu bisa lewat
+  // tapi crop "menunggu" sampai disiram.
+  targetStageByTime = largest i such that minutesSincePlanted >= stageBoundaries[i]
+  if plot.wateredStagesCount >= cropDef.waterRequiredPerStage:
+      plot.currentStage = min(targetStageByTime + 1, cropDef.growthStages)
+  // else: currentStage tetap, menunggu disiram
+
+  if plot.currentStage >= cropDef.growthStages:
+      plot.status = "ready_to_harvest"
+  else:
+      plot.status = "growing"
+
+Catatan implementasi:
+  - WATER_CROP action: set plot.lastWateredAtGameMinute = currentGameMinute,
+    plot.wateredStagesCount += 1 (reset ke 0 setiap kali pindah tahap/currentStage
+    bertambah).
+  - HARVEST_CROP action: hanya valid kalau plot.status == "ready_to_harvest".
+    Beri item cropDef.harvestItemId ke inventory. Kalau regrowable=true, set
+    plot.status = "growing", plot.plantedAtGameMinute = currentGameMinute,
+    plot.currentStage = 0 lagi tapi pakai regrowthDurationMinutes sebagai durasi
+    (bisa disimpan sebagai override stageDurationMinutes khusus regrow, atau
+    treat sebagai 1 stage tunggal). Kalau regrowable=false, plot.status="empty",
+    plot.cropId = null (lahan jadi kosong, HARUS dicangkul+tanam ulang kalau
+    mau dipakai lagi — TILL_SOIL ulang tidak wajib kalau tilled masih true,
+    tapi PLANT_CROP wajib diulang).
+  - Kalau status "withered": player harus action "clear_plot" (cabut tanaman
+    layu) baru bisa PLANT_CROP lagi di petak yang sama.
+
+1.4 Game time
+---------------------------------------------------------------------
+Pakai TimeSystem terpisah (src/game/systems/time/) yang track:
+  - currentDay: number (hari ke berapa sejak new game)
+  - currentGameMinute: number (total menit game time sejak new game dimulai,
+    dipakai sebagai basis semua timestamp crop di atas — JANGAN pakai
+    Date.now() real-world karena growth harus konsisten walau player
+    menutup game lalu buka lagi besok).
+  - 1 hari game = sejumlah menit game time tetap, misal 1 hari = 1440 menit
+    game time (bisa dipetakan ke real time lebih cepat, misal 1 menit
+    real-time = 10 menit game-time, dikonfigurasi di constants.ts sebagai
+    GAME_MINUTES_PER_REAL_SECOND).
+  - Saat player offline lalu login lagi, growth HARUS dihitung sebagai
+    "waktu berjalan terus" (offline progression): saat load save, hitung
+    selisih antara lastSavedAtGameMinute dan currentGameMinute yang
+    dihitung dari server/real elapsed time * rate, lalu jalankan
+    CropGrowth.update untuk semua plot sekaligus sampai currentGameMinute
+    ter-update (catch-up loop), SEBELUM player mulai main lagi. Ini penting
+    supaya "misal tumbuhan jenis A dan B beda waktu" tetap konsisten lintas
+    sesi.
+
+================================================================================
+BAGIAN 2 — SISTEM LOGIN & ROLE (ADMIN vs USER)
+================================================================================
+2.1 Auth flow
+---------------------------------------------------------------------
+  - Register: username, password (hash pakai bcrypt/argon2, JANGAN plaintext),
+    email opsional.
+  - Login: username+password -> server validasi -> issue session token
+    (JWT atau session id disimpan di DB tabel `sessions`), token disimpan
+    client-side (localStorage browser ATAU cookie httpOnly kalau pakai
+    server Express yang sudah ada di server/src/).
+  - Role disimpan di tabel `users.role` dengan nilai enum: "user" | "admin".
+    Role pertama kali dibuat manual (seed admin pertama lewat script/CLI,
+    atau environment variable ADMIN_USERNAME/ADMIN_PASSWORD saat first-run
+    migration) — JANGAN biarkan role admin bisa di-set dari endpoint publik
+    manapun tanpa otentikasi admin lain yang sudah ada.
+  - Middleware `requireAuth` di server (server/src/auth/) mem-verifikasi
+    token di setiap request yang butuh login.
+  - Middleware `requireAdmin` (membungkus requireAuth) mengecek
+    req.user.role === "admin", kalau bukan -> 403 Forbidden.
+
+2.2 Panel Admin (khusus role admin)
+---------------------------------------------------------------------
+Endpoint/fitur yang HARUS ada, hanya bisa diakses admin:
+  - GET  /admin/players                — list semua akun + ringkasan progress
+         (level, exp, currentVillage, lastLoginAt)
+  - GET  /admin/players/:id            — detail lengkap 1 player (inventory,
+         semua farm plot state, quest progress, exp log)
+  - POST /admin/players/:id/spawn-item — body: {itemId, quantity} -> tambah
+         item ke inventory player tertentu
+  - POST /admin/players/:id/set-level  — body: {level} -> override level
+         player, DAN recompute currentExp jadi 0 relatif ke level baru
+         (lihat Bagian 3 soal exp per level yang dinamis — set-level harus
+         re-generate expToNextLevel yang baru/random sesuai aturan di Bagian 3,
+         bukan dipaksa statis)
+  - POST /admin/players/:id/set-exp    — body: {exp} -> set EXP absolut,
+         biarkan sistem level-up alami yang menghitung ulang level
+  - POST /admin/players/:id/unlock-seed — body: {seedId} -> paksa unlock
+         jenis benih tertentu tanpa syarat quest
+  - POST /admin/players/:id/reset-quest — body: {questId} -> reset progress
+         satu quest tertentu balik ke status "not_started" (berguna buat
+         testing/debug)
+  - GET  /admin/items                  — list semua item definition di game
+         (buat referensi saat admin mau spawn item, supaya tau itemId yang
+         valid)
+Semua endpoint di atas HARUS ditulis di server/src/auth/ atau folder baru
+server/src/admin/, dan WAJIB di belakang middleware requireAdmin.
+
+Di sisi client, panel admin adalah scene/halaman TERPISAH (misal
+src/ui/menus/AdminPanelScene.ts atau kalau client dipisah jadi React/HTML
+admin dashboard terpisah dari game canvas — pilih salah satu, tapi JANGAN
+campur UI admin ke dalam UIScene gameplay biasa). Panel admin hanya bisa
+diakses kalau login response mengembalikan role==="admin"; kalau user biasa
+mencoba akses route admin di client, redirect balik / tampilkan 403.
+
+2.3 User biasa
+---------------------------------------------------------------------
+User biasa hanya bisa akses endpoint gameplay normal:
+  POST /player/save, GET /player/load, POST /player/action (till/plant/
+  water/harvest/deliver/talk), dll — TIDAK BISA akses endpoint di atas 2.2.
+
+================================================================================
+BAGIAN 3 — DATABASE: SQLITE3 FULL, AUTO SAVE
+================================================================================
+3.1 Kenapa SQLite
+---------------------------------------------------------------------
+Dipakai sebagai database utama (bukan cuma dev fallback) — file .db
+disimpan di server/data/game.db. Pakai library `better-sqlite3` (sync, lebih
+cepat buat kasus single-file game server kecil) atau `sqlite3` + wrapper
+async (`sqlite` npm package) — pilih better-sqlite3 kalau server tidak perlu
+handle ribuan concurrent request, ini cocok untuk game kecil/menengah.
+
+3.2 Skema tabel minimal
+---------------------------------------------------------------------
+users
+  id            INTEGER PRIMARY KEY AUTOINCREMENT
+  username      TEXT UNIQUE NOT NULL
+  password_hash TEXT NOT NULL
+  role          TEXT NOT NULL DEFAULT 'user'   -- 'user' | 'admin'
+  created_at    INTEGER NOT NULL               -- unix timestamp
+  last_login_at INTEGER
+
+player_progress
+  user_id              INTEGER PRIMARY KEY REFERENCES users(id)
+  level                INTEGER NOT NULL DEFAULT 1
+  current_exp          INTEGER NOT NULL DEFAULT 0
+  exp_to_next_level    INTEGER NOT NULL DEFAULT 100   -- lihat Bagian 4, ini
+                                                       -- hasil random, HARUS
+                                                       -- disimpan persisten,
+                                                       -- JANGAN dihitung ulang
+                                                       -- tiap load (supaya
+                                                       -- angka exp-to-next-level
+                                                       -- yang sudah di-roll
+                                                       -- tidak berubah-ubah
+                                                       -- tiap kali player login)
+  current_village      TEXT NOT NULL DEFAULT 'meadow-windmill'
+  game_minute_elapsed  INTEGER NOT NULL DEFAULT 0     -- total game time, basis
+                                                       -- offline-progression
+  last_saved_real_at   INTEGER NOT NULL              -- unix ms, dipakai hitung
+                                                       -- selisih waktu offline
+  pos_x                REAL NOT NULL DEFAULT 0
+  pos_y                REAL NOT NULL DEFAULT 0
+  updated_at           INTEGER NOT NULL
+
+inventory_items
+  id        INTEGER PRIMARY KEY AUTOINCREMENT
+  user_id   INTEGER REFERENCES users(id)
+  item_id   TEXT NOT NULL
+  quantity  INTEGER NOT NULL DEFAULT 0
+  slot_index INTEGER                             -- buat hotbar/urutan UI
+  UNIQUE(user_id, item_id)
+
+farm_plots
+  plot_id                   TEXT PRIMARY KEY      -- "meadow:plot:12_7"
+  user_id                   INTEGER REFERENCES users(id)
+  tilled                    INTEGER NOT NULL DEFAULT 0  -- boolean 0/1
+  crop_id                   TEXT
+  planted_at_game_minute    INTEGER
+  current_stage             INTEGER NOT NULL DEFAULT 0
+  last_watered_at_game_minute INTEGER
+  watered_stages_count      INTEGER NOT NULL DEFAULT 0
+  status                    TEXT NOT NULL DEFAULT 'empty'
+  harvest_count_since_replant INTEGER NOT NULL DEFAULT 0
+
+quest_progress
+  id            INTEGER PRIMARY KEY AUTOINCREMENT
+  user_id       INTEGER REFERENCES users(id)
+  quest_id      TEXT NOT NULL              -- "MQ-01", "SQ-xxx", "DQ-xxx"
+  quest_type    TEXT NOT NULL              -- 'main' | 'side' | 'daily'
+  npc_id        TEXT                       -- NPC yang terkait quest ini
+                                            -- (dipakai buat locking, lihat
+                                            -- Bagian 5)
+  status        TEXT NOT NULL DEFAULT 'not_started'
+                                            -- 'not_started' | 'in_progress'
+                                            -- | 'completed'
+  progress_data TEXT                       -- JSON string, simpan counter
+                                            -- per objective, misal
+                                            -- {"tilled":3,"needed":5}
+  started_at    INTEGER
+  completed_at  INTEGER
+  UNIQUE(user_id, quest_id)
+
+unlocked_seeds
+  user_id   INTEGER REFERENCES users(id)
+  seed_id   TEXT NOT NULL
+  unlocked_at INTEGER NOT NULL
+  PRIMARY KEY (user_id, seed_id)
+
+npc_relationship (opsional tapi disiapkan slotnya karena RelationshipSystem.ts
+                   sudah ada di struktur project)
+  user_id       INTEGER REFERENCES users(id)
+  npc_id        TEXT NOT NULL
+  affinity      INTEGER NOT NULL DEFAULT 0
+  PRIMARY KEY (user_id, npc_id)
+
+sessions
+  token       TEXT PRIMARY KEY
+  user_id     INTEGER REFERENCES users(id)
+  created_at  INTEGER NOT NULL
+  expires_at  INTEGER NOT NULL
+
+3.3 Auto-save
+---------------------------------------------------------------------
+  - Auto-save berjalan di server (bukan cuma client), dipicu oleh:
+      a) Setiap kali ada action signifikan (TILL_SOIL, PLANT_CROP,
+         WATER_CROP, HARVEST_CROP, DELIVER_ITEM, TALK_TO_NPC yang
+         menyelesaikan quest step, level up, unlock seed) -> langsung
+         commit ke SQLite (INSERT/UPDATE), bukan ditunda.
+      b) Interval tambahan tiap N detik (misal 30 detik) untuk nge-save
+         posisi pemain (pos_x, pos_y) dan game_minute_elapsed, supaya kalau
+         koneksi putus mendadak progres jalan tetap tidak hilang jauh.
+      c) Saat player logout / disconnect (event onDisconnect di server
+         multiplayer atau beforeunload di client yang trigger request
+         terakhir) -> paksa commit full save.
+  - Saat login, server WAJIB:
+      1. Baca player_progress + semua farm_plots + inventory + quest_progress
+         dari SQLite berdasarkan user_id.
+      2. Hitung elapsedRealMs = now - last_saved_real_at.
+      3. Convert ke elapsedGameMinutes pakai rate GAME_MINUTES_PER_REAL_SECOND.
+      4. game_minute_elapsed baru = game_minute_elapsed lama + elapsedGameMinutes.
+      5. Jalankan CropGrowth.update untuk SEMUA farm_plots milik user ini
+         dengan currentGameMinute yang baru (supaya tanaman yang sudah
+         waktunya panen/layu ter-update statusnya sebelum player mulai main).
+      6. Kirim semua state ini ke client sebagai initial game state.
+  - Ini menjawab requirement "misal user login di lain waktu akan tetap
+    tersimpan semua progresnya" — baik posisi, inventory, farm plot (termasuk
+    tanaman yang terus tumbuh walau offline), quest, exp/level, semuanya dari
+    SQLite, bukan dari memory server yang hilang saat restart.
+
+================================================================================
+BAGIAN 4 — SISTEM LEVEL DINAMIS (EXP TO NEXT LEVEL RANDOM)
+================================================================================
+4.1 Aturan
+---------------------------------------------------------------------
+  - Level 1 -> Level 2 butuh FIXED 100 EXP (ini titik awal yang pasti,
+    supaya balancing awal predictable & gampang ditest).
+  - Level 2 -> Level 3 butuh 175 EXP (contoh dari requirement).
+  - Mulai level 3 ke atas (atau bisa diterapkan sejak level 2->3 juga,
+    tapi sesuai contoh: kenaikan berikutnya rumusnya beda), SETIAP kali
+    naik level, kebutuhan EXP untuk level berikutnya = kebutuhan EXP level
+    sebelumnya + random(50, 100) (inclusive, integer).
+  - PENTING: angka random ini di-ROLL SEKALI saat player level-up, lalu
+    DISIMPAN PERMANEN ke kolom player_progress.exp_to_next_level. Jangan
+    di-generate ulang tiap kali dicek/di-load, supaya requirement
+    "exp_to_next_level" per player konsisten dan tidak berubah-ubah antar sesi.
+  - Formula: expToNextLevel(nextLevel) = expToNextLevel(currentLevel) +
+    randomInt(50, 100), dengan basis:
+       expToNextLevel(level 1->2) = 100   (FIXED, bukan hasil random)
+       expToNextLevel(level 2->3) = 175   (FIXED sesuai requirement, atau
+                                            kalau mau tetap konsisten dengan
+                                            pola random 50-100 dari base 100,
+                                            175 = 100 + 75, artinya roll
+                                            pertama yang sudah given adalah 75
+                                            — silakan hardcode 2 tingkat
+                                            pertama sesuai requirement, baru
+                                            level 3 ke atas full random)
+       expToNextLevel(level N -> N+1), N>=3 = expToNextLevel(level N-1->N)
+                                               + randomInt(50,100)
+
+4.2 Implementasi (src/features/progression/LevelSystem.ts)
+---------------------------------------------------------------------
+interface LevelState {
+  level: number;
+  currentExp: number;          // exp yang sudah terkumpul di level saat ini
+                                // (reset ke 0 / sisa lebih tiap kali naik level)
+  expToNextLevel: number;      // hasil roll yang sudah di-generate & disimpan
+}
+
+function grantExp(state: LevelState, amount: number): LevelState {
+  let { level, currentExp, expToNextLevel } = state;
+  currentExp += amount;
+  while (currentExp >= expToNextLevel) {
+    currentExp -= expToNextLevel;
+    level += 1;
+    expToNextLevel = rollNextExpRequirement(level, expToNextLevel);
+    // trigger event "player:levelup" di sini untuk notifikasi UI,
+    // unlock konten, dsb.
+  }
+  return { level, currentExp, expToNextLevel };
+}
+
+function rollNextExpRequirement(newLevel: number, previousRequirement: number): number {
+  if (newLevel === 2) return 100;              // level 1->2 fixed
+  if (newLevel === 3) return 175;              // level 2->3 fixed sesuai requirement
+  return previousRequirement + randomIntInclusive(50, 100); // level 3+ full random
+}
+
+Catatan: fungsi randomIntInclusive HARUS pakai RNG yang seed-able/testable
+(jangan Math.random() polos tanpa wrapper) supaya admin/QA bisa reproduce
+hasil tertentu saat testing kalau perlu — taruh di src/utils/random.ts.
+
+4.3 ExperienceSystem.ts vs LevelSystem.ts
+---------------------------------------------------------------------
+  - ExperienceSystem.ts bertugas menghitung BERAPA EXP yang didapat dari
+    suatu action (misal HARVEST_CROP = +10 exp per crop, DELIVER_ITEM
+    quest reward sesuai tabel MQ-01..MQ-30 di dokumen cerita, dst), lalu
+    memanggil LevelSystem.grantExp().
+  - LevelSystem.ts HANYA bertanggung jawab atas state level/currentExp/
+    expToNextLevel dan logic naik level + roll kebutuhan exp berikutnya.
+  - UnlockSystem.ts mendengarkan event "player:levelup" dan/atau
+    "quest:completed" untuk membuka benih baru, buka desa baru (level 10
+    buka Hidden Oasis, level 20 buka Hot Spring Pine sesuai dokumen cerita),
+    dsb.
+
+================================================================================
+BAGIAN 5 — SISTEM QUEST LOCKING PER-NPC
+================================================================================
+Requirement: "kalau NPC A sedang melakukan MAIN quest, maka dia tidak bisa
+melakukan side quest yang lain" dan "kalau NPC itu sedang melakukan side
+quest maka player tidak bisa menyelesaikan side quest lain yang berhubungan
+dengan NPC itu".
+
+Interpretasi teknis: locking terjadi PER NPC, bukan global. Setiap NPC
+punya "slot quest aktif" yang mengunci jenis quest lain dari NPC yang sama.
+
+5.1 Aturan locking
+---------------------------------------------------------------------
+  1. Setiap quest (main/side) punya field npc_id yang menandakan NPC mana
+     yang "terlibat"/menjadi giver quest tersebut.
+  2. Kalau player punya quest BERSTATUS 'in_progress' dengan quest_type
+     'main' DAN npc_id = X, maka:
+       - Player TIDAK BISA memulai (start) quest LAIN apapun (main maupun
+         side) yang npc_id-nya juga X, sampai main quest itu selesai
+         (status 'completed').
+       - Quest dari NPC LAIN (npc_id != X) tetap bisa diambil & dikerjakan
+         normal, locking ini SCOPED PER NPC, bukan mengunci seluruh game.
+  3. Kalau player punya quest berstatus 'in_progress' dengan quest_type
+     'side' dan npc_id = X (dan TIDAK ada main quest in_progress untuk NPC
+     X), maka:
+       - Player TIDAK BISA memulai side quest LAIN dari npc_id yang sama (X)
+         sampai side quest yang sedang berjalan itu selesai.
+       - Main quest dari NPC X (kalau ada main quest baru yang available)
+         TETAP BISA diambil kapan saja — artinya MAIN QUEST SELALU
+         DIPRIORITASKAN, side quest tidak mengunci main quest, tapi main
+         quest mengunci side quest (lihat poin 2).
+  4. Daily quest (quest_type 'daily') TIDAK terkena locking NPC-based di
+     atas (daily quest biasanya quest umum/berulang, kecuali requirement
+     eksplisit lain menyusul) — tapi tetap terikat aturan umum 1 daily
+     aktif per hari per quest id seperti biasa.
+
+5.2 Implementasi (src/features/quest/QuestManager.ts)
+---------------------------------------------------------------------
+function canStartQuest(playerId: string, questDef: QuestDefinition): {
+  allowed: boolean;
+  reason?: string;
+} {
+  if (!questDef.npcId) return { allowed: true }; // quest tanpa NPC terkait,
+                                                  // tidak kena rule ini
+
+  const activeQuestsForNpc = getActiveQuestsForPlayerAndNpc(
+    playerId,
+    questDef.npcId
+  ); // query quest_progress WHERE user_id=? AND npc_id=? AND status='in_progress'
+
+  const activeMain = activeQuestsForNpc.find(q => q.questType === "main");
+  if (activeMain && activeMain.questId !== questDef.id) {
+    return {
+      allowed: false,
+      reason: `NPC ini sedang menjalankan main quest "${activeMain.questId}". `
+            + `Selesaikan dulu sebelum mengambil quest lain dari NPC ini.`,
+    };
+  }
+
+  if (questDef.questType === "side") {
+    const activeSide = activeQuestsForNpc.find(q => q.questType === "side");
+    if (activeSide && activeSide.questId !== questDef.id) {
+      return {
+        allowed: false,
+        reason: `NPC ini sedang menjalankan side quest "${activeSide.questId}". `
+              + `Selesaikan dulu sebelum mengambil side quest lain dari NPC ini.`,
+      };
+    }
+  }
+
+  if (questDef.questType === "main") {
+    // main quest baru BOLEH diambil walau ada side quest in_progress dari
+    // NPC yang sama (main selalu prioritas, tidak terkunci oleh side).
+    return { allowed: true };
+  }
+
+  return { allowed: true };
+}
+
+Panggil canStartQuest() ini di titik:
+  - UI dialog NPC saat menawarkan quest baru (jangan tampilkan opsi
+    "terima quest" kalau allowed===false, tampilkan reason sebagai tooltip/
+    dialog info ke player kenapa belum bisa).
+  - Endpoint server POST /player/quest/start sebagai validasi akhir
+    (jangan percaya client-side check saja, validasi ulang di server).
+
+5.3 Dampak ke DialogueController / NPCController
+---------------------------------------------------------------------
+NPC yang sedang "terikat" main quest in_progress dari player tertentu boleh
+menampilkan dialog state berbeda (misal "Aku sedang sibuk, selesaikan dulu
+tugas sebelumnya" kalau player mencoba memicu quest lain dari NPC itu),
+diatur lewat DialogueController membaca hasil canStartQuest() sebelum
+menampilkan opsi dialog quest.
+
+================================================================================
+BAGIAN 6 — REVISI OBJECTIVE TYPE ENUM (dipakai QuestManager & semua quest)
+================================================================================
+enum QuestObjectiveType {
+  TALK_TO_NPC = "TALK_TO_NPC",
+  TILL_SOIL = "TILL_SOIL",
+  PLANT_CROP = "PLANT_CROP",
+  WATER_CROP = "WATER_CROP",
+  HARVEST_CROP = "HARVEST_CROP",
+  DELIVER_ITEM = "DELIVER_ITEM",
+}
+
+interface QuestObjective {
+  type: QuestObjectiveType;
+  targetId?: string;       // npcId untuk TALK_TO_NPC/DELIVER_ITEM, cropId
+                            // untuk PLANT_CROP/HARVEST_CROP, itemId untuk
+                            // DELIVER_ITEM
+  requiredCount: number;   // misal 5 (cangkul 5 petak), 20 (serahkan 20 hasil
+                            // panen apapun jenisnya kalau targetId kosong)
+  currentCount: number;    // progress counter, disimpan di quest_progress.
+                            // progress_data JSON
+}
+
+interface QuestDefinition {
+  id: string;               // "MQ-01".."MQ-30", "SQ-xxx", "DQ-xxx"
+  questType: "main" | "side" | "daily";
+  village: string;
+  npcId: string | null;
+  title: string;
+  objectives: QuestObjective[];  // 1 quest bisa multi-objective (jarang,
+                                   // kebanyakan 1 objective per quest
+                                   // sesuai draft 30 main quest)
+  expReward: number;
+  itemRewards?: { itemId: string; quantity: number }[];
+  unlocksSeedId?: string;        // kalau quest ini reward-nya unlock benih
+  unlocksVillage?: string;       // kalau quest ini yang membuka desa baru
+}
+
+Semua 30 main quest dari dokumen cerita (MQ-01 s/d MQ-30) harus dituliskan
+sebagai data QuestDefinition mengikuti tabel EXP & objective yang sudah
+didraft di dokumen revisi cerita (lihat tabel MQ-01..MQ-30 beserta EXP-nya).
+
+================================================================================
+BAGIAN 7 — PRIORITAS IMPLEMENTASI UNTUK AGENT SELANJUTNYA
+================================================================================
+Urutan disarankan (menyambung dari NEXT_STEPS.txt sebelumnya, scene dasar
+Phaser harus sudah jalan duluan sebelum masuk ke sini):
+
+1. Setup SQLite (better-sqlite3) di server/, buat semua tabel Bagian 3.2
+   lewat migration script (server/src/persistence/migrations/001_init.sql
+   atau pakai migration runner sederhana).
+2. Implementasi auth (register/login/session) + middleware requireAuth,
+   requireAdmin (Bagian 2).
+3. Implementasi LevelSystem.ts dengan rollNextExpRequirement (Bagian 4),
+   TULIS UNIT TEST untuk memastikan level 1->2 selalu 100, level 2->3
+   selalu 175, level 3+ incremental random 50-100 dari requirement
+   sebelumnya (taruh test di tests/progression/).
+4. Implementasi CropDefinition + FarmPlotState + CropGrowth.update
+   (Bagian 1), lengkap dengan offline catch-up saat load save.
+5. Implementasi QuestManager.canStartQuest() locking per-NPC (Bagian 5),
+   TULIS UNIT TEST untuk 3 skenario: main lock side, side lock side lain,
+   main TIDAK terkunci oleh side (taruh test di tests/quest/).
+6. Implementasi auto-save (Bagian 3.3) di server, baik event-based maupun
+   interval-based.
+7. Baru implementasi Admin Panel endpoints + minimal UI admin (Bagian 2.2).
+8. Isi 30 Main Quest data sesuai tabel MQ-01..MQ-30 dari dokumen cerita,
+   plus minimal beberapa Side Quest & Daily Quest contoh per desa (jumlah
+   pastinya menyusul, tapi strukturnya harus ikut Bagian 6).
+9. Hubungkan semua ke scene Phaser yang sudah/akan dibuat sesuai
+   NEXT_STEPS.txt sebelumnya (WorldScene render farm plot dengan sprite
+   crops.json sesuai currentStage, UIScene tampilkan quest tracker +
+   exp bar + level, dialog NPC pakai hasil canStartQuest()).
+
+CATATAN AKHIR: dokumen cerita asli (30 Main Quest, nama NPC per desa: Elder
+Rowan, Lily, Amara, Nara, Freya, Eira, dst) harus dipindahkan juga jadi data
+JSON/TS resmi di src/data/villages/<nama-desa>/ dan src/features/quest/ —
+jangan biarkan hanya jadi dokumen naratif, karena seluruh dialog/quest giver
+NPC bergantung pada id NPC yang konsisten dipakai juga di npc_id kolom
+database (Bagian 3.2) dan locking (Bagian 5).
