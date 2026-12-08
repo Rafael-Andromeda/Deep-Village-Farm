@@ -1,0 +1,7 @@
+[
+  { "id": "elder-rowan", "name": "Elder Rowan", "role": "Village Elder", "village": "meadow-windmill", "personality": "Hangat, bijaksana, kebapakan" },
+  { "id": "lily", "name": "Lily", "role": "Young Farmer", "village": "meadow-windmill", "personality": "Ramah, antusias, suportif" },
+  { "id": "bram", "name": "Bram", "role": "Blacksmith", "village": "meadow-windmill", "personality": "Tegas, lugas, jujur" },
+  { "id": "mira", "name": "Mira", "role": "Traveling Merchant", "village": "meadow-windmill", "personality": "Ceria, gesit, berjiwa dagang" },
+  { "id": "the-wanderer", "name": "The Wanderer", "role": "Karakter Penghubung", "village": "meadow-windmill", "personality": "Tenang, puitis, misterius" }
+]
