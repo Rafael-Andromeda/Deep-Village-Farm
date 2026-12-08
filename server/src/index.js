@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { openDatabase } from './persistence/database.js';
 import { Repository } from './persistence/repository.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
+import { createAuthRateLimiter } from './auth/rate-limit.js';
 
 const PORT = Number(process.env.PORT || 3001);
 const SESSION_TTL_MS = Number(process.env.SESSION_TTL_MS || 7 * 24 * 60 * 60 * 1000);
@@ -98,28 +99,16 @@ function loadWithOfflineCatchup(userId){
   return state;
 }
 
-const authRateBuckets = new Map();
+const authRateLimiter = createAuthRateLimiter({
+  max: AUTH_RATE_LIMIT_MAX,
+  windowMs: AUTH_RATE_LIMIT_WINDOW_MS,
+  maxBuckets: 10000,
+});
 function enforceAuthRateLimit(req, res, path, timestamp = Date.now()) {
-  if (req.method !== 'POST' || !['/auth/login', '/auth/register'].includes(path)) return true;
-  if (!Number.isSafeInteger(AUTH_RATE_LIMIT_MAX) || AUTH_RATE_LIMIT_MAX < 1 || !Number.isSafeInteger(AUTH_RATE_LIMIT_WINDOW_MS) || AUTH_RATE_LIMIT_WINDOW_MS < 1000) return true;
-  const address = req.socket.remoteAddress || 'unknown';
-  const key = `${address}:${path}`;
-  let bucket = authRateBuckets.get(key);
-  if (!bucket || timestamp - bucket.windowStartedAt >= AUTH_RATE_LIMIT_WINDOW_MS) {
-    bucket = { windowStartedAt: timestamp, count: 0 };
-    authRateBuckets.set(key, bucket);
-  }
-  bucket.count += 1;
-  // Bound memory under high-cardinality remote addresses; expired buckets are cheap to discard.
-  if (authRateBuckets.size > 10000) {
-    for (const [bucketKey, value] of authRateBuckets) {
-      if (timestamp - value.windowStartedAt >= AUTH_RATE_LIMIT_WINDOW_MS) authRateBuckets.delete(bucketKey);
-    }
-  }
-  if (bucket.count <= AUTH_RATE_LIMIT_MAX) return true;
-  const retryAfter = Math.max(1, Math.ceil((bucket.windowStartedAt + AUTH_RATE_LIMIT_WINDOW_MS - timestamp) / 1000));
-  res.setHeader('retry-after', String(retryAfter));
-  send(res, 429, { error: 'Too many authentication requests; try again later' });
+  const result = authRateLimiter.check(req, path, timestamp);
+  if (result.allowed) return true;
+  res.setHeader('retry-after', String(result.retryAfter));
+  send(res, result.status, { error: result.error });
   return false;
 }
 function pruneAuditLogs() {

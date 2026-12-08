@@ -76,6 +76,8 @@ test('HTTP auth, persistence, and admin role isolation',async t=>{
   for(let i=0;i<9;i++) rateLimited=await post('/auth/login',{username:'missing-user',password:'wrong-password'});
   assert.equal(rateLimited.status,429);
   assert.ok(Number(rateLimited.headers.get('retry-after'))>=1);
+  // The response can reach fetch before the server's finish listener commits its audit row.
+  await delay(25);
   // Audit records capture route/status/actor but never request bodies or credentials.
   const auditDb=new DatabaseSync(join(dir,'game.db'),{readOnly:true});
   const auditRows=auditDb.prepare('SELECT method,path,status_code AS statusCode,user_id AS userId FROM api_audit_log ORDER BY id').all();

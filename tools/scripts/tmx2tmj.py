@@ -8,6 +8,8 @@ or deleting the source archive.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
+from io import BytesIO
 import hashlib
 import os
 import json
@@ -132,7 +134,30 @@ def _convert_layer(layer: ET.Element) -> dict:
     elif kind == "objectgroup":
         common["type"] = "objectgroup"
         common["draworder"] = layer.attrib.get("draworder", "topdown")
-        common["objects"] = []
+        objects = []
+        for obj in layer.findall("object"):
+            item = {}
+            for key in ("id", "name", "type", "class", "x", "y", "width", "height", "rotation", "visible", "gid"):
+                if key not in obj.attrib:
+                    continue
+                value = obj.attrib[key]
+                if key in {"id", "gid"}: value = int(value)
+                elif key in {"x", "y", "width", "height", "rotation"}: value = float(value)
+                elif key == "visible": value = value.lower() not in {"0", "false"}
+                item[key] = value
+            if obj.find("point") is not None: item["point"] = True
+            if obj.find("ellipse") is not None: item["ellipse"] = True
+            polygon = obj.find("polygon")
+            if polygon is not None: item["polygon"] = polygon.attrib.get("points", "")
+            polyline = obj.find("polyline")
+            if polyline is not None: item["polyline"] = polyline.attrib.get("points", "")
+            text_node = obj.find("text")
+            if text_node is not None:
+                item["text"] = {"text": text_node.text or "", **text_node.attrib}
+            props = _properties(obj)
+            if props: item["properties"] = props
+            objects.append(item)
+        common["objects"] = objects
     elif kind == "imagelayer":
         common["type"] = "imagelayer"
         image = layer.find("image")
@@ -145,8 +170,14 @@ def _convert_layer(layer: ET.Element) -> dict:
     return common
 
 
-def convert(archive_path: Path, map_path: str, output_map: Path, output_assets: Path) -> dict:
-    with zipfile.ZipFile(archive_path) as archive:
+def convert(archive_path: Path, map_path: str, output_map: Path, output_assets: Path, nested_archive: str | None = None) -> dict:
+    with ExitStack() as stack:
+        outer_archive = stack.enter_context(zipfile.ZipFile(archive_path))
+        if nested_archive:
+            nested_bytes = outer_archive.read(nested_archive)
+            archive = stack.enter_context(zipfile.ZipFile(BytesIO(nested_bytes)))
+        else:
+            archive = outer_archive
         root = ET.fromstring(archive.read(map_path))
         if root.tag != "map":
             raise ValueError("Input TMX root element is not <map>")
@@ -192,8 +223,9 @@ def main():
     parser.add_argument("--map", required=True, help="TMX path inside the ZIP")
     parser.add_argument("--out-map", required=True, type=Path, help="Destination TMJ path")
     parser.add_argument("--out-assets", required=True, type=Path, help="Destination folder for referenced tileset images")
+    parser.add_argument("--nested-archive", help="Optional path of a ZIP nested inside --archive")
     args = parser.parse_args()
-    data = convert(args.archive, args.map, args.out_map, args.out_assets)
+    data = convert(args.archive, args.map, args.out_map, args.out_assets, args.nested_archive)
     print(f"Converted {args.map}: {data['width']}x{data['height']} tiles, {len(data['layers'])} layers, {len(data['tilesets'])} embedded tilesets")
 
 

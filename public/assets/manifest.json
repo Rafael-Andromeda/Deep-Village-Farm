@@ -1,6 +1,10 @@
 {
-  "generated": "2026-12-08T20:14:20Z",
+  "generated": "2026-12-08T21:02:26Z",
   "maps": [
+    {
+      "key": "maps/hidden-oasis/map",
+      "path": "maps/hidden-oasis/map.tmj"
+    },
     {
       "key": "maps/meadow-windmill/map",
       "path": "maps/meadow-windmill/map.tmj"
@@ -44,6 +48,10 @@
     }
   ],
   "images": [
+    {
+      "key": "tilesets/hidden-oasis/desert_master_16x16",
+      "path": "tilesets/hidden-oasis/desert_master_16x16.png"
+    },
     {
       "key": "tilesets/meadow-windmill/Big Coop.",
       "path": "tilesets/meadow-windmill/Big Coop..png"

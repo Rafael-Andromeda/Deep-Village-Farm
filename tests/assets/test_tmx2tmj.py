@@ -30,5 +30,39 @@ class MeadowConversionTests(unittest.TestCase):
             self.assertEqual(json.loads(output_map.read_text())["type"], "map")
 
 
+class OasisConversionTests(unittest.TestCase):
+    def test_official_nested_oasis_archive_converts_layers_objects_and_tileset_image(self):
+        source = ROOT / "source-assets/ALL-ASSET-YANG-DIPAKAI.zip"
+        with tempfile.TemporaryDirectory() as tmp:
+            output_map = Path(tmp) / "public/assets/maps/hidden-oasis/map.tmj"
+            output_assets = Path(tmp) / "public/assets/tilesets/hidden-oasis"
+            result = tmx2tmj.convert(
+                source,
+                "desert_oasis_80x64.tmx",
+                output_map,
+                output_assets,
+                "ALL ASSET YANG DIPAKAI/oasis map new.zip",
+            )
+            self.assertEqual((result["width"], result["height"], result["tilewidth"], result["tileheight"]), (80, 64, 16, 16))
+            self.assertEqual(len([layer for layer in result["layers"] if layer["type"] == "tilelayer"]), 6)
+            object_layers = [layer for layer in result["layers"] if layer["type"] == "objectgroup"]
+            self.assertEqual([len(layer["objects"]) for layer in object_layers], [8, 18])
+            spawn = next(obj for obj in object_layers[1]["objects"] if obj["name"] == "PlayerSpawn")
+            self.assertTrue(spawn["point"])
+            image = (output_map.parent / result["tilesets"][0]["image"]).resolve()
+            self.assertTrue(image.is_file())
+            self.assertEqual(image.name, "desert_master_16x16.png")
+
+    def test_integrated_oasis_map_and_all_tileset_dependencies_exist(self):
+        map_path = ROOT / "public/assets/maps/hidden-oasis/map.tmj"
+        self.assertTrue(map_path.is_file())
+        result = json.loads(map_path.read_text(encoding="utf-8"))
+        self.assertEqual((result["width"], result["height"]), (80, 64))
+        spawn_objects = [obj for layer in result["layers"] for obj in layer.get("objects", []) if obj.get("name") == "PlayerSpawn"]
+        self.assertEqual(len(spawn_objects), 1)
+        for tileset in result["tilesets"]:
+            self.assertTrue((map_path.parent / tileset["image"]).resolve().is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
