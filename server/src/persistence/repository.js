@@ -17,6 +17,20 @@ export class Repository {
   createSession(token, userId, expiresAt) { this.db.prepare('INSERT INTO sessions(token,user_id,created_at,expires_at) VALUES(?,?,?,?)').run(token, userId, now(), expiresAt); }
   session(token) { return this.db.prepare('SELECT s.user_id,s.expires_at,u.username,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?').get(token); }
   deleteSession(token) { this.db.prepare('DELETE FROM sessions WHERE token=?').run(token); }
+  checkpointActivePlayers({ timestamp = now(), gameMinutesPerRealSecond }) {
+    if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('Invalid checkpoint timestamp');
+    if (!Number.isFinite(gameMinutesPerRealSecond) || gameMinutesPerRealSecond < 0) throw new Error('Invalid game-time rate');
+    return inTransaction(this.db, () => {
+      // One progress row per player means multiple active sessions cannot double-count time.
+      const result = this.db.prepare(`UPDATE player_progress
+        SET game_minute_elapsed = game_minute_elapsed + CAST(MAX(0, ((? - last_saved_real_at) / 1000.0) * ?) AS INTEGER),
+            last_saved_real_at = ?, updated_at = ?
+        WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = player_progress.user_id AND s.expires_at > ?)
+          AND last_saved_real_at <= ?`).run(timestamp, gameMinutesPerRealSecond, timestamp, timestamp, timestamp, timestamp);
+      this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(timestamp);
+      return result.changes;
+    });
+  }
   savePosition(userId, { posX, posY, gameMinutesPerRealSecond }) {
     const timestamp=now();
     const row=this.db.prepare('SELECT last_saved_real_at FROM player_progress WHERE user_id=?').get(userId);
@@ -85,8 +99,23 @@ export class Repository {
   spawnItem(userId,itemId,quantity) { this.db.prepare(`INSERT INTO inventory_items(user_id,item_id,quantity) VALUES(?,?,?) ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=quantity+excluded.quantity`).run(userId,itemId,quantity); }
   recordExp(userId,{amount,source,previousLevel,newLevel}) { this.db.prepare('INSERT INTO exp_log(user_id,amount,source,previous_level,new_level,created_at) VALUES(?,?,?,?,?,?)').run(userId,amount,source,previousLevel,newLevel,now()); }
   expLog(userId) { return this.db.prepare('SELECT amount,source,previous_level AS previousLevel,new_level AS newLevel,created_at AS createdAt FROM exp_log WHERE user_id=? ORDER BY created_at DESC,id DESC').all(userId); }
+  recordApiAudit({ userId = null, method, path, statusCode, remoteAddress = null }) {
+    this.db.prepare('INSERT INTO api_audit_log(user_id,method,path,status_code,remote_address,created_at) VALUES(?,?,?,?,?,?)').run(userId,method,path,statusCode,remoteAddress,now());
+  }
+  pruneApiAuditLogs({ cutoff, limit = 5000 }) {
+    if (!Number.isSafeInteger(cutoff) || cutoff < 0) throw new Error('Invalid audit retention cutoff');
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50000) throw new Error('Invalid audit retention batch size');
+    return inTransaction(this.db, () => this.db.prepare(`
+      DELETE FROM api_audit_log WHERE id IN (
+        SELECT id FROM api_audit_log WHERE created_at < ? ORDER BY created_at ASC, id ASC LIMIT ?
+      )
+    `).run(cutoff, limit).changes);
+  }
   setLevel(userId,level,expToNextLevel) { inTransaction(this.db,()=>{const old=this.db.prepare('SELECT level FROM player_progress WHERE user_id=?').get(userId);this.db.prepare('UPDATE player_progress SET level=?,current_exp=0,exp_to_next_level=?,updated_at=? WHERE user_id=?').run(level,expToNextLevel,now(),userId);this.recordExp(userId,{amount:0,source:'admin:set-level',previousLevel:old.level,newLevel:level});}); }
   setExp(userId,exp,level,expToNextLevel,previousLevel,amount) { inTransaction(this.db,()=>{this.db.prepare('UPDATE player_progress SET level=?,current_exp=?,exp_to_next_level=?,updated_at=? WHERE user_id=?').run(level,exp,expToNextLevel,now(),userId);this.recordExp(userId,{amount,source:'admin:set-exp',previousLevel,newLevel:level});}); }
   unlockSeed(userId,seedId) { this.db.prepare('INSERT OR IGNORE INTO unlocked_seeds(user_id,seed_id,unlocked_at) VALUES(?,?,?)').run(userId,seedId,now()); }
-  resetQuest(userId,questId) { this.db.prepare(`UPDATE quest_progress SET status='not_started',progress_data=NULL,started_at=NULL,completed_at=NULL WHERE user_id=? AND quest_id=?`).run(userId,questId); }
+  resetQuest(userId,questId) {
+    const result=this.db.prepare(`UPDATE quest_progress SET status='not_started',progress_data=NULL,started_at=NULL,completed_at=NULL WHERE user_id=? AND quest_id=?`).run(userId,questId);
+    return result.changes===1;
+  }
 }

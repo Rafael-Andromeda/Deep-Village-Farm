@@ -9,6 +9,11 @@ import { hashPassword, verifyPassword } from './auth/password.js';
 const PORT = Number(process.env.PORT || 3001);
 const SESSION_TTL_MS = Number(process.env.SESSION_TTL_MS || 7 * 24 * 60 * 60 * 1000);
 const GAME_MINUTES_PER_REAL_SECOND = Number(process.env.GAME_MINUTES_PER_REAL_SECOND || 10);
+const AUTOSAVE_INTERVAL_MS = Number(process.env.AUTOSAVE_INTERVAL_MS || 30000);
+const AUTH_RATE_LIMIT_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX || 10);
+const AUTH_RATE_LIMIT_WINDOW_MS = Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
+const API_AUDIT_RETENTION_DAYS = Number(process.env.API_AUDIT_RETENTION_DAYS || 90);
+const API_AUDIT_PRUNE_BATCH_SIZE = Number(process.env.API_AUDIT_PRUNE_BATCH_SIZE || 5000);
 const db = openDatabase({ filename: process.env.DATABASE_PATH || resolve('data/game.db'), migrationDir: resolve('src/persistence/migrations') });
 const repo = new Repository(db);
 const cropsFile = resolve('../src/data/crops/crops.json');
@@ -33,10 +38,22 @@ async function bootstrapAdmin() {
   repo.createUser({username,passwordHash,role:'admin'});
   console.log(`Bootstrapped admin account: ${username}`);
 }
-const send=(res,status,payload)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(payload));};
-async function body(req) { let raw=''; for await (const chunk of req) { raw+=chunk; if(raw.length>1_000_000) throw new Error('Request body too large'); } return raw?JSON.parse(raw):{}; }
+const send=(res,status,payload)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(payload));};
+class HttpError extends Error { constructor(status,message){super(message);this.status=status;} }
+async function body(req) {
+  const declared=Number(req.headers['content-length']||0);
+  if(Number.isFinite(declared)&&declared>65536)throw new HttpError(413,'Request body too large');
+  let chunks=[],bytes=0;
+  for await (const chunk of req) { bytes+=chunk.length; if(bytes>65536)throw new HttpError(413,'Request body too large'); chunks.push(chunk); }
+  if(bytes===0)return {};
+  const type=String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
+  if(type!=='application/json')throw new HttpError(415,'Content-Type must be application/json');
+  let parsed;try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new HttpError(400,'Malformed JSON body');}
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new HttpError(400,'JSON body must be an object');
+  return parsed;
+}
 function validString(v,max=80){return typeof v==='string'&&v.trim().length>0&&v.length<=max;}
-function authFrom(req) { const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,''); if(!token)return null; const s=repo.session(token); if(!s)return null; if(s.expires_at<=Date.now()){repo.deleteSession(token);return null;} return {id:s.user_id,username:s.username,role:s.role,token}; }
+function authFrom(req) { const token=(req.headers.authorization||'').replace(/^Bearer\s+/i,''); if(!token)return null; const s=repo.session(token); if(!s)return null; if(s.expires_at<=Date.now()){repo.deleteSession(token);return null;} req.auditUserId=s.user_id; return {id:s.user_id,username:s.username,role:s.role,token}; }
 function requireAuth(req,res){const user=authFrom(req);if(!user){send(res,401,{error:'Authentication required'});return null;}return user;}
 function requireAdmin(user,res){if(user.role!=='admin'){send(res,403,{error:'Admin role required'});return false;}return true;}
 function validateSave(input){
@@ -81,9 +98,40 @@ function loadWithOfflineCatchup(userId){
   return state;
 }
 
+const authRateBuckets = new Map();
+function enforceAuthRateLimit(req, res, path, timestamp = Date.now()) {
+  if (req.method !== 'POST' || !['/auth/login', '/auth/register'].includes(path)) return true;
+  if (!Number.isSafeInteger(AUTH_RATE_LIMIT_MAX) || AUTH_RATE_LIMIT_MAX < 1 || !Number.isSafeInteger(AUTH_RATE_LIMIT_WINDOW_MS) || AUTH_RATE_LIMIT_WINDOW_MS < 1000) return true;
+  const address = req.socket.remoteAddress || 'unknown';
+  const key = `${address}:${path}`;
+  let bucket = authRateBuckets.get(key);
+  if (!bucket || timestamp - bucket.windowStartedAt >= AUTH_RATE_LIMIT_WINDOW_MS) {
+    bucket = { windowStartedAt: timestamp, count: 0 };
+    authRateBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  // Bound memory under high-cardinality remote addresses; expired buckets are cheap to discard.
+  if (authRateBuckets.size > 10000) {
+    for (const [bucketKey, value] of authRateBuckets) {
+      if (timestamp - value.windowStartedAt >= AUTH_RATE_LIMIT_WINDOW_MS) authRateBuckets.delete(bucketKey);
+    }
+  }
+  if (bucket.count <= AUTH_RATE_LIMIT_MAX) return true;
+  const retryAfter = Math.max(1, Math.ceil((bucket.windowStartedAt + AUTH_RATE_LIMIT_WINDOW_MS - timestamp) / 1000));
+  res.setHeader('retry-after', String(retryAfter));
+  send(res, 429, { error: 'Too many authentication requests; try again later' });
+  return false;
+}
+function pruneAuditLogs() {
+  if (!Number.isSafeInteger(API_AUDIT_RETENTION_DAYS) || API_AUDIT_RETENTION_DAYS <= 0) return 0;
+  return repo.pruneApiAuditLogs({ cutoff: Date.now() - API_AUDIT_RETENTION_DAYS * 86400000, limit: API_AUDIT_PRUNE_BATCH_SIZE });
+}
+
 const server=createServer(async(req,res)=>{
+  res.once('finish',()=>{try{repo.recordApiAudit({userId:req.auditUserId??null,method:req.method||'GET',path:new URL(req.url,'http://localhost').pathname,statusCode:res.statusCode,remoteAddress:req.socket.remoteAddress||null});}catch(error){console.error('API audit write failed:',error.message);}});
   try{
     const url=new URL(req.url,'http://localhost');const path=url.pathname;const method=req.method||'GET';
+    if (!enforceAuthRateLimit(req, res, path)) return;
     if(method==='GET'&&path==='/health')return send(res,200,{ok:true,database:'sqlite',cropDefinitions:crops.length,itemDefinitions:items.length,seedDefinitions:seeds.length,questDefinitions:questDefinitions.length,npcDefinitions:npcDefinitions.length});
     if(method==='POST'&&path==='/auth/register'){
       const b=await body(req);if(!validString(b.username,32)||!/^[a-zA-Z0-9_-]+$/.test(b.username)||typeof b.password!=='string'||b.password.length<8||b.password.length>128)return send(res,400,{error:'Username/password format invalid (password 8-128 chars)'});
@@ -96,7 +144,15 @@ const server=createServer(async(req,res)=>{
       const token=randomBytes(32).toString('hex');repo.createSession(token,row.id,Date.now()+SESSION_TTL_MS);repo.updateLogin(row.id);return send(res,200,{token,expiresAt:Date.now()+SESSION_TTL_MS,user:repo.userById(row.id)});
     }
     if(method==='POST'&&path==='/auth/logout'){
-      const user=requireAuth(req,res);if(!user)return;repo.deleteSession(user.token);return send(res,200,{ok:true});
+      const user=requireAuth(req,res);if(!user)return;
+      // Logout may carry the final client position, but never accepts client-owned
+      // inventory, EXP, quest, crop, or unlock state. Empty bodies remain valid.
+      const b=await body(req);
+      if(Object.hasOwn(b,'posX')||Object.hasOwn(b,'posY')){
+        if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return send(res,400,{error:'posX and posY must both be finite numbers'});
+        repo.savePosition(user.id,{posX:b.posX,posY:b.posY,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
+      }
+      repo.deleteSession(user.token);return send(res,200,{ok:true,savedAt:Date.now()});
     }
     if(method==='GET'&&path==='/player/quests'){
       const user=requireAuth(req,res);if(!user)return;
@@ -127,16 +183,37 @@ const server=createServer(async(req,res)=>{
         if(action==='set-level'){if(!Number.isSafeInteger(b.level)||b.level<1)return send(res,400,{error:'level must be >= 1'});const expToNext=b.level===1?100:b.level===2?175:175+Array.from({length:b.level-2},()=>randomIntInclusive(50,100)).reduce((a,n)=>a+n,0);repo.setLevel(id,b.level,expToNext);}
         if(action==='set-exp'){if(!Number.isSafeInteger(b.exp)||b.exp<0)return send(res,400,{error:'exp must be >= 0'});const current=repo.loadState(id).progress;let level=current.level,exp=b.exp,threshold=current.expToNextLevel;while(exp>=threshold){exp-=threshold;level++;threshold=level===2?175:threshold+randomIntInclusive(50,100);}repo.setExp(id,exp,level,threshold,current.level,b.exp-current.currentExp);}
         if(action==='unlock-seed'){if(!validString(b.seedId,100))return send(res,400,{error:'seedId required'});if(!seeds.some(seed=>seed.id===b.seedId))return send(res,409,{error:'Seed definitions are empty or seedId is not defined; refusing to unlock unknown seed'});repo.unlockSeed(id,b.seedId);}
-        if(action==='reset-quest'){if(!validString(b.questId,100))return send(res,400,{error:'questId required'});repo.resetQuest(id,b.questId);}
+        if(action==='reset-quest'){if(!validString(b.questId,100))return send(res,400,{error:'questId required'});if(!repo.resetQuest(id,b.questId))return send(res,404,{error:'Quest progress not found'});}
         return send(res,200,{ok:true});
       }
       if(method==='GET'&&path==='/admin/items')return send(res,200,{items});
       return send(res,404,{error:'Admin route not found'});
     }
     return send(res,404,{error:'Route not found'});
-  }catch(error){console.error(error);return send(res,400,{error:error.message||'Request failed'});}
+  }catch(error){if(error.status>=500)console.error(error);return send(res,error.status||400,{error:error.message||'Request failed'});}
 });
 await bootstrapAdmin();
+try { pruneAuditLogs(); } catch (error) { console.error('Initial API audit retention failed:', error); }
 server.listen(PORT,()=>console.log(`Deep Village Farm backend listening on :${PORT}`));
-process.on('SIGINT',()=>{server.close(()=>{db.close();process.exit(0);});});
-process.on('SIGTERM',()=>{server.close(()=>{db.close();process.exit(0);});});
+let autosaveTimer = null;
+if (Number.isSafeInteger(AUTOSAVE_INTERVAL_MS) && AUTOSAVE_INTERVAL_MS > 0) {
+  autosaveTimer = setInterval(() => {
+    try {
+      const savedPlayers = repo.checkpointActivePlayers({ gameMinutesPerRealSecond: GAME_MINUTES_PER_REAL_SECOND });
+      if (savedPlayers > 0) console.log(`Autosaved game time for ${savedPlayers} active player(s)`);
+      const prunedAuditRows = pruneAuditLogs();
+      if (prunedAuditRows > 0) console.log(`Pruned ${prunedAuditRows} expired API audit row(s)`);
+    } catch (error) {
+      console.error('Periodic player autosave failed:', error);
+    }
+  }, AUTOSAVE_INTERVAL_MS);
+  autosaveTimer.unref();
+}
+function shutdown() {
+  if (autosaveTimer) clearInterval(autosaveTimer);
+  try { repo.checkpointActivePlayers({ gameMinutesPerRealSecond: GAME_MINUTES_PER_REAL_SECOND }); }
+  catch (error) { console.error('Final player checkpoint failed during shutdown:', error); }
+  server.close(() => { db.close(); process.exit(0); });
+}
+process.once('SIGINT',shutdown);
+process.once('SIGTERM',shutdown);

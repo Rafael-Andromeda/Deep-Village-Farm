@@ -17,7 +17,7 @@ function fixture(t) {
 test('migration creates required tables and enforces foreign keys',t=>{
   const {db}=fixture(t);
   const names=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x=>x.name);
-  for(const name of ['users','player_progress','inventory_items','farm_plots','quest_progress','unlocked_seeds','npc_relationship','sessions'])assert.ok(names.includes(name));
+  for(const name of ['users','player_progress','inventory_items','farm_plots','quest_progress','unlocked_seeds','npc_relationship','sessions','api_audit_log'])assert.ok(names.includes(name));
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys,1);
   assert.throws(()=>db.prepare("INSERT INTO inventory_items(user_id,item_id,quantity) VALUES(999,'seed',1)").run());
 });
@@ -56,7 +56,7 @@ test('user state and session survive closing and reopening SQLite database',t=>{
   assert.equal(reopened.session('persisted-token').user_id,id);
   const state=reopened.loadState(id);
   assert.equal(state.progress.posX,31);assert.equal(state.progress.posY,42);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,3);
 });
 
 test('admin progression changes write an EXP audit log',t=>{
@@ -68,4 +68,53 @@ test('admin progression changes write an EXP audit log',t=>{
   assert.equal(rows[0].source,'admin:set-exp');
   assert.equal(rows[1].source,'admin:set-level');
   assert.equal(repo.playerDetail(id).expLog.length,2);
+});
+
+test('API audit log records route metadata without payload data',t=>{
+  const {db,repo}=fixture(t);const id=repo.createUser({username:'audit-user',passwordHash:'hash'});
+  repo.recordApiAudit({userId:id,method:'POST',path:'/player/save',statusCode:200,remoteAddress:'127.0.0.1'});
+  const row=db.prepare('SELECT user_id AS userId,method,path,status_code AS statusCode,remote_address AS remoteAddress FROM api_audit_log').get();
+  assert.equal(row.userId,id);assert.equal(row.method,'POST');assert.equal(row.path,'/player/save');assert.equal(row.statusCode,200);assert.equal(row.remoteAddress,'127.0.0.1');
+});
+
+test('periodic autosave checkpoints game time once per active player and expires stale sessions',t=>{
+  const {db,repo}=fixture(t);
+  const activeId=repo.createUser({username:'autosave-active',passwordHash:'hash'});
+  const inactiveId=repo.createUser({username:'autosave-inactive',passwordHash:'hash'});
+  const checkpointAt=2_000_000_000_000;
+  db.prepare('UPDATE player_progress SET last_saved_real_at=? WHERE user_id IN (?,?)').run(checkpointAt-2500,activeId,inactiveId);
+  repo.createSession('active-token-a',activeId,checkpointAt+60_000);
+  repo.createSession('active-token-b',activeId,checkpointAt+90_000);
+  repo.createSession('expired-token',inactiveId,checkpointAt-1);
+
+  const changed=repo.checkpointActivePlayers({timestamp:checkpointAt,gameMinutesPerRealSecond:10});
+  assert.equal(changed,1);
+  const active=repo.loadState(activeId).progress;
+  const inactive=repo.loadState(inactiveId).progress;
+  assert.equal(active.gameMinuteElapsed,25);
+  assert.equal(active.lastSavedRealAt,checkpointAt);
+  assert.equal(inactive.gameMinuteElapsed,0);
+  assert.equal(inactive.lastSavedRealAt,checkpointAt-2500);
+  assert.equal(repo.session('active-token-a').user_id,activeId);
+  assert.equal(repo.session('active-token-b').user_id,activeId);
+  assert.equal(repo.session('expired-token'),undefined);
+  assert.equal(repo.checkpointActivePlayers({timestamp:checkpointAt+1000,gameMinutesPerRealSecond:10}),1);
+  assert.equal(repo.loadState(activeId).progress.gameMinuteElapsed,35);
+});
+
+
+test('API audit retention deletes only expired rows in bounded batches',t=>{
+  const {db,repo}=fixture(t);
+  const userId=repo.createUser({username:'audit-retention-user',passwordHash:'hash'});
+  const old=Date.now()-100000;
+  const recent=Date.now();
+  db.prepare('INSERT INTO api_audit_log(user_id,method,path,status_code,remote_address,created_at) VALUES(?,?,?,?,?,?)').run(userId,'GET','/old-1',200,null,old-2);
+  db.prepare('INSERT INTO api_audit_log(user_id,method,path,status_code,remote_address,created_at) VALUES(?,?,?,?,?,?)').run(userId,'GET','/old-2',200,null,old-1);
+  db.prepare('INSERT INTO api_audit_log(user_id,method,path,status_code,remote_address,created_at) VALUES(?,?,?,?,?,?)').run(userId,'GET','/recent',200,null,recent);
+  assert.equal(repo.pruneApiAuditLogs({cutoff:old,limit:1}),1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM api_audit_log').get().n,2);
+  assert.equal(repo.pruneApiAuditLogs({cutoff:old,limit:10}),1);
+  assert.equal(db.prepare("SELECT path FROM api_audit_log").get().path,'/recent');
+  assert.throws(()=>repo.pruneApiAuditLogs({cutoff:-1}));
+  assert.throws(()=>repo.pruneApiAuditLogs({cutoff:old,limit:0}));
 });
