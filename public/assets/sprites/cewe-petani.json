@@ -1,0 +1,201 @@
+{
+  "source": "cewe-petani.aseprite",
+  "frameWidth": 44,
+  "frameHeight": 44,
+  "frameCount": 32,
+  "durations": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "frames": [
+    {
+      "index": 0,
+      "durationMs": 200
+    },
+    {
+      "index": 1,
+      "durationMs": 200
+    },
+    {
+      "index": 2,
+      "durationMs": 200
+    },
+    {
+      "index": 3,
+      "durationMs": 200
+    },
+    {
+      "index": 4,
+      "durationMs": 200
+    },
+    {
+      "index": 5,
+      "durationMs": 200
+    },
+    {
+      "index": 6,
+      "durationMs": 200
+    },
+    {
+      "index": 7,
+      "durationMs": 200
+    },
+    {
+      "index": 8,
+      "durationMs": 200
+    },
+    {
+      "index": 9,
+      "durationMs": 200
+    },
+    {
+      "index": 10,
+      "durationMs": 200
+    },
+    {
+      "index": 11,
+      "durationMs": 200
+    },
+    {
+      "index": 12,
+      "durationMs": 200
+    },
+    {
+      "index": 13,
+      "durationMs": 200
+    },
+    {
+      "index": 14,
+      "durationMs": 200
+    },
+    {
+      "index": 15,
+      "durationMs": 200
+    },
+    {
+      "index": 16,
+      "durationMs": 200
+    },
+    {
+      "index": 17,
+      "durationMs": 200
+    },
+    {
+      "index": 18,
+      "durationMs": 200
+    },
+    {
+      "index": 19,
+      "durationMs": 200
+    },
+    {
+      "index": 20,
+      "durationMs": 200
+    },
+    {
+      "index": 21,
+      "durationMs": 200
+    },
+    {
+      "index": 22,
+      "durationMs": 200
+    },
+    {
+      "index": 23,
+      "durationMs": 200
+    },
+    {
+      "index": 24,
+      "durationMs": 200
+    },
+    {
+      "index": 25,
+      "durationMs": 200
+    },
+    {
+      "index": 26,
+      "durationMs": 200
+    },
+    {
+      "index": 27,
+      "durationMs": 200
+    },
+    {
+      "index": 28,
+      "durationMs": 200
+    },
+    {
+      "index": 29,
+      "durationMs": 200
+    },
+    {
+      "index": 30,
+      "durationMs": 200
+    },
+    {
+      "index": 31,
+      "durationMs": 200
+    }
+  ],
+  "tags": [
+    {
+      "name": "rotations",
+      "from": 0,
+      "to": 7,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-south",
+      "from": 8,
+      "to": 15,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-east",
+      "from": 16,
+      "to": 23,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-west",
+      "from": 24,
+      "to": 31,
+      "direction": 0,
+      "repeat": 0
+    }
+  ],
+  "layout": "horizontal"
+}

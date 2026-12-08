@@ -9,8 +9,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "assets:build": "cd tools/asset-pipeline && go run . --assets ../../public/assets --out ../../public/assets/manifest.json",
-    "test": "tsc -p tsconfig.test.json && node tools/scripts/prepare-test-runtime.cjs && node --test tests/farming/*.test.cjs tests/progression/*.test.cjs && python -m unittest discover -s tests/assets -p \"test_*.py\"",
-    "assets:convert:meadow": "python tools/scripts/tmx2tmj.py --archive source-assets/meadow-map-lengkap.zip --map \"meadow map/meadow map.tmx\" --out-map public/assets/maps/meadow-windmill/map.tmj --out-assets public/assets/tilesets/meadow-windmill"
+    "test": "tsc -p tsconfig.test.json && node tools/scripts/prepare-test-runtime.cjs && node --test tests/farming/*.test.cjs tests/progression/*.test.cjs tests/time/*.test.cjs tests/quest/*.test.cjs tests/inventory/*.test.cjs && python -m unittest discover -s tests/assets -p \"test_*.py\" && python -m unittest discover -s tests/persistence -p \"test_*.py\"",
+    "assets:convert:meadow": "python tools/scripts/tmx2tmj.py --archive source-assets/meadow-map-lengkap.zip --map \"meadow map/meadow map.tmx\" --out-map public/assets/maps/meadow-windmill/map.tmj --out-assets public/assets/tilesets/meadow-windmill",
+    "assets:convert:sprites": "python tools/scripts/aseprite2sheet.py --input source-assets/aseprite-source --out public/assets/sprites"
   },
   "dependencies": {
     "phaser": "^3.80.1"

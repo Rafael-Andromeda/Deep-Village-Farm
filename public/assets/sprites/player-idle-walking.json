@@ -1,0 +1,436 @@
+{
+  "source": "player-idle-walking.aseprite",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "frameCount": 72,
+  "durations": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "frames": [
+    {
+      "index": 0,
+      "durationMs": 200
+    },
+    {
+      "index": 1,
+      "durationMs": 200
+    },
+    {
+      "index": 2,
+      "durationMs": 200
+    },
+    {
+      "index": 3,
+      "durationMs": 200
+    },
+    {
+      "index": 4,
+      "durationMs": 200
+    },
+    {
+      "index": 5,
+      "durationMs": 200
+    },
+    {
+      "index": 6,
+      "durationMs": 200
+    },
+    {
+      "index": 7,
+      "durationMs": 200
+    },
+    {
+      "index": 8,
+      "durationMs": 200
+    },
+    {
+      "index": 9,
+      "durationMs": 200
+    },
+    {
+      "index": 10,
+      "durationMs": 200
+    },
+    {
+      "index": 11,
+      "durationMs": 200
+    },
+    {
+      "index": 12,
+      "durationMs": 200
+    },
+    {
+      "index": 13,
+      "durationMs": 200
+    },
+    {
+      "index": 14,
+      "durationMs": 200
+    },
+    {
+      "index": 15,
+      "durationMs": 200
+    },
+    {
+      "index": 16,
+      "durationMs": 200
+    },
+    {
+      "index": 17,
+      "durationMs": 200
+    },
+    {
+      "index": 18,
+      "durationMs": 200
+    },
+    {
+      "index": 19,
+      "durationMs": 200
+    },
+    {
+      "index": 20,
+      "durationMs": 200
+    },
+    {
+      "index": 21,
+      "durationMs": 200
+    },
+    {
+      "index": 22,
+      "durationMs": 200
+    },
+    {
+      "index": 23,
+      "durationMs": 200
+    },
+    {
+      "index": 24,
+      "durationMs": 200
+    },
+    {
+      "index": 25,
+      "durationMs": 200
+    },
+    {
+      "index": 26,
+      "durationMs": 200
+    },
+    {
+      "index": 27,
+      "durationMs": 200
+    },
+    {
+      "index": 28,
+      "durationMs": 200
+    },
+    {
+      "index": 29,
+      "durationMs": 200
+    },
+    {
+      "index": 30,
+      "durationMs": 200
+    },
+    {
+      "index": 31,
+      "durationMs": 200
+    },
+    {
+      "index": 32,
+      "durationMs": 200
+    },
+    {
+      "index": 33,
+      "durationMs": 200
+    },
+    {
+      "index": 34,
+      "durationMs": 200
+    },
+    {
+      "index": 35,
+      "durationMs": 200
+    },
+    {
+      "index": 36,
+      "durationMs": 200
+    },
+    {
+      "index": 37,
+      "durationMs": 200
+    },
+    {
+      "index": 38,
+      "durationMs": 200
+    },
+    {
+      "index": 39,
+      "durationMs": 200
+    },
+    {
+      "index": 40,
+      "durationMs": 200
+    },
+    {
+      "index": 41,
+      "durationMs": 200
+    },
+    {
+      "index": 42,
+      "durationMs": 200
+    },
+    {
+      "index": 43,
+      "durationMs": 200
+    },
+    {
+      "index": 44,
+      "durationMs": 200
+    },
+    {
+      "index": 45,
+      "durationMs": 200
+    },
+    {
+      "index": 46,
+      "durationMs": 200
+    },
+    {
+      "index": 47,
+      "durationMs": 200
+    },
+    {
+      "index": 48,
+      "durationMs": 200
+    },
+    {
+      "index": 49,
+      "durationMs": 200
+    },
+    {
+      "index": 50,
+      "durationMs": 200
+    },
+    {
+      "index": 51,
+      "durationMs": 200
+    },
+    {
+      "index": 52,
+      "durationMs": 200
+    },
+    {
+      "index": 53,
+      "durationMs": 200
+    },
+    {
+      "index": 54,
+      "durationMs": 200
+    },
+    {
+      "index": 55,
+      "durationMs": 200
+    },
+    {
+      "index": 56,
+      "durationMs": 200
+    },
+    {
+      "index": 57,
+      "durationMs": 200
+    },
+    {
+      "index": 58,
+      "durationMs": 200
+    },
+    {
+      "index": 59,
+      "durationMs": 200
+    },
+    {
+      "index": 60,
+      "durationMs": 200
+    },
+    {
+      "index": 61,
+      "durationMs": 200
+    },
+    {
+      "index": 62,
+      "durationMs": 200
+    },
+    {
+      "index": 63,
+      "durationMs": 200
+    },
+    {
+      "index": 64,
+      "durationMs": 200
+    },
+    {
+      "index": 65,
+      "durationMs": 200
+    },
+    {
+      "index": 66,
+      "durationMs": 200
+    },
+    {
+      "index": 67,
+      "durationMs": 200
+    },
+    {
+      "index": 68,
+      "durationMs": 200
+    },
+    {
+      "index": 69,
+      "durationMs": 200
+    },
+    {
+      "index": 70,
+      "durationMs": 200
+    },
+    {
+      "index": 71,
+      "durationMs": 200
+    }
+  ],
+  "tags": [
+    {
+      "name": "rotations",
+      "from": 0,
+      "to": 7,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-south",
+      "from": 8,
+      "to": 15,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-east",
+      "from": 16,
+      "to": 23,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-north",
+      "from": 24,
+      "to": 31,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Idle-west",
+      "from": 32,
+      "to": 39,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Walking-south",
+      "from": 40,
+      "to": 47,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Walking-east",
+      "from": 48,
+      "to": 55,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Walking-north",
+      "from": 56,
+      "to": 63,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Walking-west",
+      "from": 64,
+      "to": 71,
+      "direction": 0,
+      "repeat": 0
+    }
+  ],
+  "layout": "horizontal"
+}

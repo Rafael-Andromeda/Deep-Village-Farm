@@ -1,0 +1,141 @@
+{
+  "source": "cowok-blankonan.aseprite",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "frameCount": 20,
+  "durations": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "frames": [
+    {
+      "index": 0,
+      "durationMs": 200
+    },
+    {
+      "index": 1,
+      "durationMs": 200
+    },
+    {
+      "index": 2,
+      "durationMs": 200
+    },
+    {
+      "index": 3,
+      "durationMs": 200
+    },
+    {
+      "index": 4,
+      "durationMs": 200
+    },
+    {
+      "index": 5,
+      "durationMs": 200
+    },
+    {
+      "index": 6,
+      "durationMs": 200
+    },
+    {
+      "index": 7,
+      "durationMs": 200
+    },
+    {
+      "index": 8,
+      "durationMs": 200
+    },
+    {
+      "index": 9,
+      "durationMs": 200
+    },
+    {
+      "index": 10,
+      "durationMs": 200
+    },
+    {
+      "index": 11,
+      "durationMs": 200
+    },
+    {
+      "index": 12,
+      "durationMs": 200
+    },
+    {
+      "index": 13,
+      "durationMs": 200
+    },
+    {
+      "index": 14,
+      "durationMs": 200
+    },
+    {
+      "index": 15,
+      "durationMs": 200
+    },
+    {
+      "index": 16,
+      "durationMs": 200
+    },
+    {
+      "index": 17,
+      "durationMs": 200
+    },
+    {
+      "index": 18,
+      "durationMs": 200
+    },
+    {
+      "index": 19,
+      "durationMs": 200
+    }
+  ],
+  "tags": [
+    {
+      "name": "rotations",
+      "from": 0,
+      "to": 7,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Breathing_Idle-south",
+      "from": 8,
+      "to": 11,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Breathing_Idle-east",
+      "from": 12,
+      "to": 15,
+      "direction": 0,
+      "repeat": 0
+    },
+    {
+      "name": "Breathing_Idle-west",
+      "from": 16,
+      "to": 19,
+      "direction": 0,
+      "repeat": 0
+    }
+  ],
+  "layout": "horizontal"
+}

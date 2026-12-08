@@ -14,6 +14,11 @@
     "src/features/farming/CropGrowth.ts",
     "src/features/farming/FarmingActions.ts",
     "src/features/progression/LevelSystem.ts",
-    "src/utils/random.ts"
+    "src/utils/random.ts",
+    "src/game/systems/time/TimeSystem.ts",
+    "src/features/quest/QuestManager.ts",
+    "src/types/quest.types.ts",
+    "src/features/inventory/InventoryManager.ts",
+    "src/types/item.types.ts"
   ]
 }

@@ -1,12 +1,48 @@
 {
-  "generated": "2026-12-08T18:30:44Z",
+  "generated": "2026-12-08T18:50:14Z",
   "maps": [
     {
       "key": "maps/meadow-windmill/map",
       "path": "maps/meadow-windmill/map.tmj"
     }
   ],
-  "sprites": [],
+  "sprites": [
+    {
+      "key": "sprites/cewe-petani",
+      "image": "sprites/cewe-petani.png",
+      "meta": "sprites/cewe-petani.json",
+      "frameWidth": 44,
+      "frameHeight": 44
+    },
+    {
+      "key": "sprites/cowok-blankonan",
+      "image": "sprites/cowok-blankonan.png",
+      "meta": "sprites/cowok-blankonan.json",
+      "frameWidth": 48,
+      "frameHeight": 48
+    },
+    {
+      "key": "sprites/cowopokonya",
+      "image": "sprites/cowopokonya.png",
+      "meta": "sprites/cowopokonya.json",
+      "frameWidth": 48,
+      "frameHeight": 48
+    },
+    {
+      "key": "sprites/crops_growth",
+      "image": "sprites/crops_growth.png",
+      "meta": "sprites/crops_growth.json",
+      "frameWidth": 16,
+      "frameHeight": 16
+    },
+    {
+      "key": "sprites/player-idle-walking",
+      "image": "sprites/player-idle-walking.png",
+      "meta": "sprites/player-idle-walking.json",
+      "frameWidth": 48,
+      "frameHeight": 48
+    }
+  ],
   "images": [
     {
       "key": "tilesets/meadow-windmill/Big Coop.",
