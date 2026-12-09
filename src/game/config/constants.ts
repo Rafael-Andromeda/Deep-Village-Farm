@@ -34,4 +34,7 @@ export type Direction = (typeof DIRECTIONS)[number];
 
 export const TOOLS = {
   HOE: "hoe",
+  WATER_CAN: "water_can",
 } as const;
+
+export type ToolKey = (typeof TOOLS)[keyof typeof TOOLS];

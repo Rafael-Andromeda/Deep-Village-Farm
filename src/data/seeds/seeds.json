@@ -1,0 +1,42 @@
+[
+  {
+    "id": "seed-carrot",
+    "cropId": "carrot",
+    "displayName": "Starter Carrot Seed",
+    "village": "meadow-windmill",
+    "unlockLevel": 1,
+    "spriteFrame": 0
+  },
+  {
+    "id": "seed-potato",
+    "cropId": "potato",
+    "displayName": "Potato Seed",
+    "village": "meadow-windmill",
+    "unlockLevel": 2,
+    "spriteFrame": 5
+  },
+  {
+    "id": "seed-tomato",
+    "cropId": "tomato",
+    "displayName": "Tomato Seed",
+    "village": "meadow-windmill",
+    "unlockLevel": 3,
+    "spriteFrame": 10
+  },
+  {
+    "id": "seed-radish",
+    "cropId": "radish",
+    "displayName": "Radish Seed",
+    "village": "meadow-windmill",
+    "unlockLevel": 2,
+    "spriteFrame": 15
+  },
+  {
+    "id": "seed-corn",
+    "cropId": "corn",
+    "displayName": "Corn Seed",
+    "village": "meadow-windmill",
+    "unlockLevel": 4,
+    "spriteFrame": 20
+  }
+]

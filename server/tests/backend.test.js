@@ -295,3 +295,67 @@ test('savePosition persists optional currentVillage without breaking legacy posi
   assert.equal(progress.currentVillage,'hidden-oasis');
   assert.equal(progress.posX,150);
 });
+
+
+test('full authoritative farming and delivery loop (plant, water, harvest, regrow, deliver, clear)',t=>{
+  const {db,repo}=fixture(t);
+  const id=repo.createUser({username:'full-farm-loop',passwordHash:'hash'});
+  const crops=[
+    {id:'carrot',displayName:'Carrot',village:'meadow-windmill',seedItemId:'seed-carrot',harvestItemId:'carrot',growthStages:2,stageDurationMinutes:[10,10],waterRequiredPerStage:1,witherIfNotWateredHours:24,regrowable:false},
+    {id:'tomato',displayName:'Tomato',village:'meadow-windmill',seedItemId:'seed-tomato',harvestItemId:'tomato',growthStages:2,stageDurationMinutes:[10,10],waterRequiredPerStage:1,witherIfNotWateredHours:24,regrowable:true,regrowthDurationMinutes:5},
+  ];
+  const seeds=[
+    {id:'seed-carrot',cropId:'carrot',displayName:'Carrot Seed',unlockLevel:1},
+    {id:'seed-tomato',cropId:'tomato',displayName:'Tomato Seed',unlockLevel:1},
+  ];
+  const items=[
+    {id:'seed-carrot',displayName:'Carrot Seed',kind:'seed'},
+    {id:'carrot',displayName:'Carrot',kind:'crop'},
+    {id:'tomato',displayName:'Tomato',kind:'crop'},
+  ];
+  const mq2={id:'MQ-02',questType:'main',npcId:'lily',objectives:[{type:'TILL_SOIL',requiredCount:1,currentCount:0}],expReward:100};
+  const mq3={id:'MQ-03',questType:'main',npcId:'lily',objectives:[{type:'PLANT_CROP',requiredCount:1,currentCount:0},{type:'WATER_CROP',requiredCount:1,currentCount:0}],expReward:100};
+  const mq5={id:'MQ-05',questType:'main',npcId:'lily',objectives:[{type:'DELIVER_ITEM',targetId:'lily',requiredCount:1,currentCount:0}],expReward:100};
+  const quests=[mq2,mq3,mq5];
+  const nextExpThreshold=(l,p)=>l===2?175:p+50;
+
+  // Start MQ-02 grants 5 starter carrot seeds
+  assert.equal(repo.startQuest(id,mq2,{seeds}).started,true);
+  assert.equal(repo.loadState(id).inventory.find(i=>i.itemId==='seed-carrot').quantity,5);
+  repo.tillPlotAndProgressQuest({userId:id,eventId:'till-1',plotId:'meadow:plot:1',questDefinitions:quests,nextExpThreshold,seedDefinitions:seeds});
+  assert.equal(repo.loadState(id).quests.find(q=>q.questId==='MQ-02').status,'completed');
+
+  // MQ-03 plant + water completes
+  assert.equal(repo.startQuest(id,mq3,{seeds}).started,true);
+  repo.plantCropAndProgressQuest({userId:id,eventId:'plant-1',plotId:'meadow:plot:1',seedId:'seed-carrot',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  assert.equal(repo.loadState(id).inventory.find(i=>i.itemId==='seed-carrot').quantity,4);
+  repo.waterCropAndProgressQuest({userId:id,eventId:'water-1',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  assert.equal(repo.loadState(id).quests.find(q=>q.questId==='MQ-03').status,'completed');
+
+  // Advance game clock enough for carrot to reach ready_to_harvest, then harvest
+  db.prepare('UPDATE player_progress SET game_minute_elapsed=game_minute_elapsed+30 WHERE user_id=?').run(id);
+  const harvest=repo.harvestCropAndProgressQuest({userId:id,eventId:'harvest-1',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  assert.equal(harvest.harvestedItemId,'carrot');
+  assert.equal(repo.loadState(id).inventory.find(i=>i.itemId==='carrot').quantity,1);
+  assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').status,'empty');
+
+  // Deliver harvested carrot to Lily for MQ-05
+  assert.equal(repo.startQuest(id,mq5,{seeds}).started,true);
+  const delivered=repo.deliverItemAndProgressQuest({userId:id,eventId:'deliver-1',npcId:'lily',itemId:'carrot',quantity:1,items,seeds,questDefinitions:quests,nextExpThreshold});
+  assert.equal(delivered.deliveredQuantity,1);
+  assert.equal(repo.loadState(id).quests.find(q=>q.questId==='MQ-05').status,'completed');
+  assert.equal(repo.loadState(id).inventory.some(i=>i.itemId==='carrot'),false);
+
+  // Regrowable tomato + withered plot clear
+  repo.spawnItem(id,'seed-tomato',1);
+  repo.plantCropAndProgressQuest({userId:id,eventId:'plant-2',plotId:'meadow:plot:1',seedId:'seed-tomato',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  repo.waterCropAndProgressQuest({userId:id,eventId:'water-2',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  db.prepare('UPDATE player_progress SET game_minute_elapsed=game_minute_elapsed+30 WHERE user_id=?').run(id);
+  repo.harvestCropAndProgressQuest({userId:id,eventId:'harvest-2',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').status,'growing');
+  assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').harvestCountSinceReplant,1);
+
+  db.prepare("UPDATE farm_plots SET status='withered' WHERE user_id=? AND plot_id='meadow:plot:1'").run(id);
+  repo.clearWitheredPlot({userId:id,eventId:'clear-1',plotId:'meadow:plot:1'});
+  assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').status,'empty');
+});

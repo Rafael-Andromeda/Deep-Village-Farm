@@ -54,6 +54,27 @@ class PhaserRuntimeContractTests(unittest.TestCase):
         )
         self.assertFalse(has_collision_property)
 
+    def test_v22_meadow_layout_colliders_npcs_and_ten_plots(self):
+        layout = self.read("src/data/villages/meadow-windmill/meadow-world-layout.ts")
+        npcs = json.loads((ROOT / "src/data/villages/meadow-windmill/npcs.json").read_text(encoding="utf-8"))
+        for npc in npcs:
+            self.assertIn(f'npcId: "{npc["id"]}"', layout)
+        self.assertIn("provisional: true", layout)
+        self.assertIn("MEADOW_BUILDING_COLLIDERS", layout)
+        self.assertEqual(layout.count('plotId: "meadow:plot:'), 10)
+
+    def test_v22_ui_tools_dialogue_and_session_storage_boundary(self):
+        ui = self.read("src/game/scenes/UIScene.ts")
+        storage = self.read("src/services/StorageService.ts")
+        world = self.read("src/game/scenes/WorldScene.ts")
+        self.assertIn("hoe_icon.png", ui)
+        self.assertIn("water_can_icon.png", ui)
+        self.assertIn("dvf_auth_session", storage)
+        self.assertNotIn("farmPlots", storage)
+        self.assertIn("createMeadowCollisions", world)
+        self.assertIn("createMeadowNpcs", world)
+        self.assertIn("createMeadowFarmPlots", world)
+
 
 if __name__ == "__main__":
     unittest.main()

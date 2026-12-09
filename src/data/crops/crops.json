@@ -1,0 +1,68 @@
+[
+  {
+    "id": "carrot",
+    "displayName": "Carrot",
+    "village": "meadow-windmill",
+    "seedItemId": "seed-carrot",
+    "harvestItemId": "carrot",
+    "growthStages": 5,
+    "stageDurationMinutes": [20, 20, 20, 20, 20],
+    "waterRequiredPerStage": 1,
+    "witherIfNotWateredHours": 24,
+    "regrowable": false,
+    "spriteBaseFrame": 0
+  },
+  {
+    "id": "potato",
+    "displayName": "Potato",
+    "village": "meadow-windmill",
+    "seedItemId": "seed-potato",
+    "harvestItemId": "potato",
+    "growthStages": 5,
+    "stageDurationMinutes": [25, 25, 25, 25, 25],
+    "waterRequiredPerStage": 1,
+    "witherIfNotWateredHours": 24,
+    "regrowable": false,
+    "spriteBaseFrame": 5
+  },
+  {
+    "id": "tomato",
+    "displayName": "Tomato",
+    "village": "meadow-windmill",
+    "seedItemId": "seed-tomato",
+    "harvestItemId": "tomato",
+    "growthStages": 5,
+    "stageDurationMinutes": [25, 25, 25, 25, 25],
+    "waterRequiredPerStage": 1,
+    "witherIfNotWateredHours": 24,
+    "regrowable": true,
+    "regrowthDurationMinutes": 40,
+    "spriteBaseFrame": 10
+  },
+  {
+    "id": "radish",
+    "displayName": "Radish",
+    "village": "meadow-windmill",
+    "seedItemId": "seed-radish",
+    "harvestItemId": "radish",
+    "growthStages": 5,
+    "stageDurationMinutes": [15, 15, 15, 15, 15],
+    "waterRequiredPerStage": 1,
+    "witherIfNotWateredHours": 24,
+    "regrowable": false,
+    "spriteBaseFrame": 15
+  },
+  {
+    "id": "corn",
+    "displayName": "Corn",
+    "village": "meadow-windmill",
+    "seedItemId": "seed-corn",
+    "harvestItemId": "corn",
+    "growthStages": 5,
+    "stageDurationMinutes": [30, 30, 30, 30, 30],
+    "waterRequiredPerStage": 1,
+    "witherIfNotWateredHours": 24,
+    "regrowable": false,
+    "spriteBaseFrame": 20
+  }
+]

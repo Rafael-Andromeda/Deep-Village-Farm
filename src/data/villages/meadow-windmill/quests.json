@@ -27,7 +27,8 @@
         "requiredCount": 1,
         "currentCount": 0
       }
-    ]
+    ],
+    "expReward": 100
   },
   {
     "id": "MQ-03",
@@ -46,7 +47,8 @@
         "requiredCount": 1,
         "currentCount": 0
       }
-    ]
+    ],
+    "expReward": 100
   },
   {
     "id": "MQ-04",

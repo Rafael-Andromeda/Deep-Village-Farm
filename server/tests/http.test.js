@@ -45,6 +45,7 @@ test('HTTP auth, persistence, and admin role isolation',async t=>{
   r=await post('/player/quest/start',{questId:'MQ-02'},playerToken);assert.equal(r.status,201);
   r=await post('/player/quest/start',{questId:'MQ-03'},playerToken);assert.equal(r.status,409);
   r=await post('/player/actions/till-soil',{plotId:'meadow:plot:1_2',eventId:'http-till-001'},playerToken);assert.equal(r.status,200);const tillResult=await r.json();assert.deepEqual(tillResult.completedQuests,[{questId:'MQ-02',expReward:100}]);assert.equal(tillResult.expAwarded,100);
+  r=await post('/player/actions/till-soil',{plotId:'meadow:plot:1_2',eventId:'http-till-001'},playerToken);assert.equal(r.status,200);assert.equal((await r.json()).duplicate,true);
   r=await post('/player/actions/plant-crop',{plotId:'meadow:plot:1_2',seedId:'unknown'},playerToken);assert.equal(r.status,409);
   r=await fetch(`http://127.0.0.1:${port}/player/quests`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);assert.equal((await r.json()).progress.length,2);
   r=await fetch(`http://127.0.0.1:${port}/player/load`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);const loadedAfterTill=(await r.json()).state;assert.equal(loadedAfterTill.progress.level,2);assert.equal(loadedAfterTill.progress.currentExp,100);
@@ -74,10 +75,10 @@ test('HTTP auth, persistence, and admin role isolation',async t=>{
   r=await fetch(`http://127.0.0.1:${port}/player/quests`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);
   const resetProgress=(await r.json()).progress.find(q=>q.questId==='MQ-02');assert.equal(resetProgress.status,'not_started');
   r=await post('/admin/players/2/set-exp',{exp:250},adminToken);assert.equal(r.status,200);
-  r=await fetch(`http://127.0.0.1:${port}/admin/players/2`,{headers:{authorization:`Bearer ${adminToken}`}});assert.equal(r.status,200);assert.equal((await r.json()).expLog.length,3);
+  r=await fetch(`http://127.0.0.1:${port}/admin/players/2`,{headers:{authorization:`Bearer ${adminToken}`}});assert.equal(r.status,200);assert.equal((await r.json()).expLog.length,4);
   r=await post('/player/save',{posX:4,posY:8,currentVillage:'invalid-area'},playerToken);assert.equal(r.status,400);
   r=await post('/player/save',{posX:4,posY:8,currentVillage:'hidden-oasis',level:99,inventory:[{itemId:'seed-x',quantity:999}]},playerToken);assert.equal(r.status,200);
-  r=await fetch(`http://127.0.0.1:${port}/player/load`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);const loaded=(await r.json()).state;assert.equal(loaded.inventory.length,0);assert.equal(loaded.progress.level,4);assert.equal(loaded.progress.currentExp,250);assert.equal(loaded.progress.posX,4);assert.equal(loaded.progress.currentVillage,'hidden-oasis');
+  r=await fetch(`http://127.0.0.1:${port}/player/load`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);const loaded=(await r.json()).state;assert.ok(!loaded.inventory.some(i=>i.itemId==='seed-x'));assert.equal(loaded.inventory.find(i=>i.itemId==='seed-carrot')?.quantity,5);assert.equal(loaded.progress.level,4);assert.equal(loaded.progress.currentExp,250);assert.equal(loaded.progress.posX,4);assert.equal(loaded.progress.currentVillage,'hidden-oasis');
   // Logout persists the final position while refusing to accept client-owned progression.
   r=await post('/auth/logout',{posX:17,posY:23,currentVillage:'meadow-windmill',level:999,inventory:[{itemId:'forged',quantity:500}]},playerToken);assert.equal(r.status,200);
   const persistedDb=new DatabaseSync(join(dir,'game.db'),{readOnly:true});

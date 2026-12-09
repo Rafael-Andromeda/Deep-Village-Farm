@@ -3,7 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { openDatabase } from './persistence/database.js';
-import { Repository } from './persistence/repository.js';
+import { Repository, advanceCropPlot } from './persistence/repository.js';
 import { hashPassword, verifyPassword } from './auth/password.js';
 import { createAuthRateLimiter } from './auth/rate-limit.js';
 
@@ -15,6 +15,13 @@ const AUTH_RATE_LIMIT_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX || 10);
 const AUTH_RATE_LIMIT_WINDOW_MS = Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
 const API_AUDIT_RETENTION_DAYS = Number(process.env.API_AUDIT_RETENTION_DAYS || 90);
 const API_AUDIT_PRUNE_BATCH_SIZE = Number(process.env.API_AUDIT_PRUNE_BATCH_SIZE || 5000);
+const VALID_VILLAGES = new Set(['meadow-windmill', 'hidden-oasis']);
+const allowedOrigins = new Set(
+  (process.env.CLIENT_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean)
+);
 const db = openDatabase({ filename: process.env.DATABASE_PATH || resolve('data/game.db'), migrationDir: resolve('src/persistence/migrations') });
 const repo = new Repository(db);
 const cropsFile = resolve('../src/data/crops/crops.json');
@@ -42,7 +49,18 @@ async function bootstrapAdmin() {
   repo.createUser({username,passwordHash,role:'admin'});
   console.log(`Bootstrapped admin account: ${username}`);
 }
-const send=(res,status,payload)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(payload));};
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  if (!origin || !allowedOrigins.has(origin)) return { vary: 'Origin' };
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'Content-Type, Authorization',
+    'access-control-max-age': '600',
+    vary: 'Origin',
+  };
+}
+const send=(res,status,payload,req=null)=>{const extra=req?corsHeaders(req):{};res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff',...extra});res.end(JSON.stringify(payload));};
 class HttpError extends Error { constructor(status,message){super(message);this.status=status;} }
 async function body(req) {
   const declared=Number(req.headers['content-length']||0);
@@ -86,15 +104,7 @@ function loadWithOfflineCatchup(userId){
     if(plot.status!=='growing'||!plot.cropId)return plot;
     const crop=cropById.get(plot.cropId);if(!crop)throw new Error(`Missing crop definition for planted crop: ${plot.cropId}`);
     if(!Number.isInteger(crop.growthStages)||!Array.isArray(crop.stageDurationMinutes)||crop.stageDurationMinutes.length!==crop.growthStages)throw new Error(`Invalid crop definition: ${crop.id}`);
-    const lastWater=plot.lastWateredAtGameMinute??plot.plantedAtGameMinute;
-    if(nextMinute-lastWater>crop.witherIfNotWateredHours*60)return {...plot,status:'withered'};
-    const durations=crop.regrowable&&plot.harvestCountSinceReplant>0?[crop.regrowthDurationMinutes]:crop.stageDurationMinutes;
-    let elapsed=nextMinute-plot.plantedAtGameMinute,boundary=0,target=0;
-    for(const duration of durations){boundary+=duration;if(elapsed>=boundary)target++;else break;}
-    if(crop.regrowable&&plot.harvestCountSinceReplant>0&&target>=1)target=crop.growthStages;else target=Math.min(target,crop.growthStages);
-    let stage=plot.currentStage,watered=plot.wateredStagesCount;
-    if(watered>=crop.waterRequiredPerStage&&target>stage){stage=target;watered=0;}
-    return {...plot,currentStage:stage,wateredStagesCount:watered,status:stage>=crop.growthStages?'ready_to_harvest':'growing'};
+    return advanceCropPlot(plot,nextMinute,crop);
   });
   state.progress.gameMinuteElapsed=nextMinute;
   // Persist catch-up immediately so repeated loads never re-apply the same elapsed interval.
@@ -120,31 +130,35 @@ function pruneAuditLogs() {
 }
 
 const server=createServer(async(req,res)=>{
+  const respond=(status,payload)=>send(res,status,payload,req);
   res.once('finish',()=>{try{repo.recordApiAudit({userId:req.auditUserId??null,method:req.method||'GET',path:new URL(req.url,'http://localhost').pathname,statusCode:res.statusCode,remoteAddress:req.socket.remoteAddress||null});}catch(error){console.error('API audit write failed:',error.message);}});
   try{
     const url=new URL(req.url,'http://localhost');const path=url.pathname;const method=req.method||'GET';
+    if(method==='OPTIONS'){res.writeHead(204,{'cache-control':'no-store','x-content-type-options':'nosniff',...corsHeaders(req)});return res.end();}
     if (!enforceAuthRateLimit(req, res, path)) return;
-    if(method==='GET'&&path==='/health')return send(res,200,{ok:true,database:'sqlite',cropDefinitions:crops.length,itemDefinitions:items.length,seedDefinitions:seeds.length,questDefinitions:questDefinitions.length,npcDefinitions:npcDefinitions.length});
+    if(method==='GET'&&path==='/health')return respond(200,{ok:true,database:'sqlite',cropDefinitions:crops.length,itemDefinitions:items.length,seedDefinitions:seeds.length,questDefinitions:questDefinitions.length,npcDefinitions:npcDefinitions.length});
     if(method==='POST'&&path==='/auth/register'){
-      const b=await body(req);if(!validString(b.username,32)||!/^[a-zA-Z0-9_-]+$/.test(b.username)||typeof b.password!=='string'||b.password.length<8||b.password.length>128)return send(res,400,{error:'Username/password format invalid (password 8-128 chars)'});
-      if(repo.userByUsername(b.username))return send(res,409,{error:'Username already exists'});
-      const id=repo.createUser({username:b.username,passwordHash:await hashPassword(b.password),role:'user'});return send(res,201,{user:repo.userById(id)});
+      const b=await body(req);if(!validString(b.username,32)||!/^[a-zA-Z0-9_-]+$/.test(b.username)||typeof b.password!=='string'||b.password.length<8||b.password.length>128)return respond(400,{error:'Username/password format invalid (password 8-128 chars)'});
+      if(repo.userByUsername(b.username))return respond(409,{error:'Username already exists'});
+      const id=repo.createUser({username:b.username,passwordHash:await hashPassword(b.password),role:'user'});return respond(201,{user:repo.userById(id)});
     }
     if(method==='POST'&&path==='/auth/login'){
-      const b=await body(req);if(!validString(b.username,32)||typeof b.password!=='string')return send(res,400,{error:'Username and password required'});
-      const row=repo.userByUsername(b.username);if(!row||!(await verifyPassword(b.password,row.password_hash)))return send(res,401,{error:'Invalid username or password'});
-      const token=randomBytes(32).toString('hex');repo.createSession(token,row.id,Date.now()+SESSION_TTL_MS);repo.updateLogin(row.id);return send(res,200,{token,expiresAt:Date.now()+SESSION_TTL_MS,user:repo.userById(row.id)});
+      const b=await body(req);if(!validString(b.username,32)||typeof b.password!=='string')return respond(400,{error:'Username and password required'});
+      const row=repo.userByUsername(b.username);if(!row||!(await verifyPassword(b.password,row.password_hash)))return respond(401,{error:'Invalid username or password'});
+      const token=randomBytes(32).toString('hex');repo.createSession(token,row.id,Date.now()+SESSION_TTL_MS);repo.updateLogin(row.id);return respond(200,{token,expiresAt:Date.now()+SESSION_TTL_MS,user:repo.userById(row.id)});
     }
     if(method==='POST'&&path==='/auth/logout'){
       const user=requireAuth(req,res);if(!user)return;
-      // Logout may carry the final client position, but never accepts client-owned
+      // Logout may carry the final client position and area, but never accepts client-owned
       // inventory, EXP, quest, crop, or unlock state. Empty bodies remain valid.
       const b=await body(req);
+      let currentVillage;
+      if(Object.hasOwn(b,'currentVillage')){if(typeof b.currentVillage!=='string'||!VALID_VILLAGES.has(b.currentVillage))return respond(400,{error:'Invalid currentVillage'});currentVillage=b.currentVillage;}
       if(Object.hasOwn(b,'posX')||Object.hasOwn(b,'posY')){
-        if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return send(res,400,{error:'posX and posY must both be finite numbers'});
-        repo.savePosition(user.id,{posX:b.posX,posY:b.posY,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
+        if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return respond(400,{error:'posX and posY must both be finite numbers'});
+        repo.savePosition(user.id,{posX:b.posX,posY:b.posY,currentVillage,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
       }
-      repo.deleteSession(user.token);return send(res,200,{ok:true,savedAt:Date.now()});
+      repo.deleteSession(user.token);return respond(200,{ok:true,savedAt:Date.now()});
     }
     if(method==='GET'&&path==='/player/dialogue'){
       const user=requireAuth(req,res);if(!user)return;
@@ -154,64 +168,115 @@ const server=createServer(async(req,res)=>{
       let dialogues=meadowDialogue.dialogues;
       if(questId)dialogues=dialogues.filter(d=>d.questId.split('/').includes(questId));
       if(npcId)dialogues=dialogues.filter(d=>d.npcIds.includes(npcId));
-      return send(res,200,{source:meadowDialogue.source,map:meadowDialogue.map,village:'meadow-windmill',dialogues});
+      return respond(200,{source:meadowDialogue.source,map:meadowDialogue.map,village:'meadow-windmill',dialogues});
     }
     if(method==='POST'&&path==='/player/npc/talk'){
       const user=requireAuth(req,res);if(!user)return;const b=await body(req);
-      if(!validString(b.npcId,100)||!validString(b.eventId,120))return send(res,400,{error:'npcId and eventId are required'});
-      if(!npcIds.has(b.npcId))return send(res,404,{error:'NPC is not part of Meadow Windmill gameplay'});
-      const result=repo.applyNpcTalk({userId:user.id,eventId:b.eventId,npcId:b.npcId,questDefinitions,nextExpThreshold});
-      return send(res,200,{ok:true,...result});
+      if(!validString(b.npcId,100)||!validString(b.eventId,120))return respond(400,{error:'npcId and eventId are required'});
+      if(!npcIds.has(b.npcId))return respond(404,{error:'NPC is not part of Meadow Windmill gameplay'});
+      const result=repo.applyNpcTalk({userId:user.id,eventId:b.eventId,npcId:b.npcId,questDefinitions,nextExpThreshold,seedDefinitions:seeds});
+      return respond(200,{ok:true,...result});
     }
     if(method==='POST'&&path==='/player/actions/till-soil'){
       const user=requireAuth(req,res);if(!user)return;const b=await body(req);
-      if(!validString(b.plotId,120)||!validString(b.eventId,120))return send(res,400,{error:'plotId and eventId are required'});
-      if(!b.plotId.startsWith('meadow:'))return send(res,400,{error:'Only Meadow Windmill farm plots are supported'});
-      const result=repo.tillPlotAndProgressQuest({userId:user.id,eventId:b.eventId,plotId:b.plotId,questDefinitions});
-      return send(res,200,{ok:true,...result});
+      if(!validString(b.plotId,120)||!validString(b.eventId,120))return respond(400,{error:'plotId and eventId are required'});
+      if(!b.plotId.startsWith('meadow:'))return respond(400,{error:'Only Meadow Windmill farm plots are supported'});
+      const result=repo.tillPlotAndProgressQuest({userId:user.id,eventId:b.eventId,plotId:b.plotId,questDefinitions,nextExpThreshold,seedDefinitions:seeds});
+      return respond(200,{ok:true,...result});
     }
-    if(method==='POST'&&['/player/actions/plant-crop','/player/actions/water-crop','/player/actions/harvest-crop','/player/actions/deliver-item'].includes(path)){
-      const user=requireAuth(req,res);if(!user)return;await body(req);
-      return send(res,409,{error:'Action is blocked until official crop, seed, and item definitions are supplied; no gameplay state was changed'});
+    if(method==='POST'&&path==='/player/actions/plant-crop'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.plotId,120)||!validString(b.seedId,100))return respond(400,{error:'plotId and seedId are required'});
+      if(!b.plotId.startsWith('meadow:'))return respond(400,{error:'Only Meadow Windmill farm plots are supported'});
+      if(!seeds.some(s=>s.id===b.seedId))return respond(409,{error:'Seed definition not found'});
+      if(!validString(b.eventId,120))return respond(400,{error:'eventId is required'});
+      const result=repo.plantCropAndProgressQuest({userId:user.id,eventId:b.eventId,plotId:b.plotId,seedId:b.seedId,crops,seeds,questDefinitions,nextExpThreshold,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
+      return respond(200,{ok:true,...result});
+    }
+    if(method==='POST'&&path==='/player/actions/water-crop'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.plotId,120)||!validString(b.eventId,120))return respond(400,{error:'plotId and eventId are required'});
+      if(!b.plotId.startsWith('meadow:'))return respond(400,{error:'Only Meadow Windmill farm plots are supported'});
+      const result=repo.waterCropAndProgressQuest({userId:user.id,eventId:b.eventId,plotId:b.plotId,crops,seeds,questDefinitions,nextExpThreshold,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
+      return respond(200,{ok:true,...result});
+    }
+    if(method==='POST'&&path==='/player/actions/harvest-crop'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.plotId,120)||!validString(b.eventId,120))return respond(400,{error:'plotId and eventId are required'});
+      if(!b.plotId.startsWith('meadow:'))return respond(400,{error:'Only Meadow Windmill farm plots are supported'});
+      const result=repo.harvestCropAndProgressQuest({userId:user.id,eventId:b.eventId,plotId:b.plotId,crops,seeds,questDefinitions,nextExpThreshold,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
+      return respond(200,{ok:true,...result});
+    }
+    if(method==='POST'&&path==='/player/actions/clear-plot'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.plotId,120)||!validString(b.eventId,120))return respond(400,{error:'plotId and eventId are required'});
+      if(!b.plotId.startsWith('meadow:'))return respond(400,{error:'Only Meadow Windmill farm plots are supported'});
+      const result=repo.clearWitheredPlot({userId:user.id,eventId:b.eventId,plotId:b.plotId});
+      return respond(200,{ok:true,...result});
+    }
+    if(method==='POST'&&path==='/player/actions/deliver-item'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.npcId,100)||!validString(b.itemId,100)||!validString(b.eventId,120))return respond(400,{error:'npcId, itemId, and eventId are required'});
+      if(!npcIds.has(b.npcId))return respond(404,{error:'NPC is not part of Meadow Windmill gameplay'});
+      const quantity=b.quantity===undefined?1:b.quantity;
+      if(!Number.isSafeInteger(quantity)||quantity<1)return respond(400,{error:'quantity must be a positive integer'});
+      const result=repo.deliverItemAndProgressQuest({userId:user.id,eventId:b.eventId,npcId:b.npcId,itemId:b.itemId,quantity,items,seeds,questDefinitions,nextExpThreshold});
+      return respond(200,{ok:true,...result});
+    }
+    if(method==='GET'&&path==='/player/catalog'){
+      const user=requireAuth(req,res);if(!user)return;
+      return respond(200,{crops,seeds,items});
+    }
+    if(method==='POST'&&path==='/player/seeds/restock'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.seedId,100)||!validString(b.eventId,120))return respond(400,{error:'seedId and eventId are required'});
+      const quantity=b.quantity===undefined?5:b.quantity;
+      if(!Number.isSafeInteger(quantity)||quantity<1||quantity>20)return respond(400,{error:'quantity must be between 1 and 20'});
+      const result=repo.restockUnlockedSeed({userId:user.id,eventId:b.eventId,seedId:b.seedId,quantity,seeds});
+      return respond(200,{ok:true,...result});
     }
     if(method==='GET'&&path==='/player/quests'){
       const user=requireAuth(req,res);if(!user)return;
-      return send(res,200,{definitions:questDefinitions,progress:repo.questProgress(user.id)});
+      return respond(200,{definitions:questDefinitions,progress:repo.questProgress(user.id)});
     }
     if(method==='POST'&&path==='/player/quest/start'){
       const user=requireAuth(req,res);if(!user)return;const b=await body(req);
-      if(!validString(b.questId,100))return send(res,400,{error:'questId required'});
-      const quest=questDefinitions.find(q=>q.id===b.questId);if(!quest)return send(res,404,{error:'Quest definition not found'});
-      if(!npcIds.has(quest.npcId)&&quest.npcId!==null)return send(res,409,{error:'Quest references an unknown NPC'});
-      if(quest.id==='MQ-10'&&repo.loadState(user.id).progress.level<10)return send(res,409,{error:'MQ-10 requires player level 10'});
-      const result=repo.startQuest(user.id,quest);
-      if(!result.started)return send(res,409,{error:result.reason});
-      return send(res,result.alreadyStarted?200:201,{ok:true,questId:quest.id,alreadyStarted:result.alreadyStarted});
+      if(!validString(b.questId,100))return respond(400,{error:'questId required'});
+      const quest=questDefinitions.find(q=>q.id===b.questId);if(!quest)return respond(404,{error:'Quest definition not found'});
+      if(!npcIds.has(quest.npcId)&&quest.npcId!==null)return respond(409,{error:'Quest references an unknown NPC'});
+      if(quest.id==='MQ-10'&&repo.loadState(user.id).progress.level<10)return respond(409,{error:'MQ-10 requires player level 10'});
+      const result=repo.startQuest(user.id,quest,{seeds});
+      if(!result.started)return respond(409,{error:result.reason});
+      return respond(result.alreadyStarted?200:201,{ok:true,questId:quest.id,alreadyStarted:result.alreadyStarted});
     }
     if(method==='GET'&&path==='/player/load'){
-      const user=requireAuth(req,res);if(!user)return;return send(res,200,{state:loadWithOfflineCatchup(user.id)});
+      const user=requireAuth(req,res);if(!user)return;return respond(200,{state:loadWithOfflineCatchup(user.id)});
     }
     if(method==='POST'&&path==='/player/save'){
-      const user=requireAuth(req,res);if(!user)return;const b=await body(req);if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return send(res,400,{error:'posX and posY must be finite numbers'});repo.savePosition(user.id,{posX:b.posX,posY:b.posY,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});return send(res,200,{ok:true,savedAt:Date.now()});
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      let currentVillage;
+      if(Object.hasOwn(b,'currentVillage')){if(typeof b.currentVillage!=='string'||!VALID_VILLAGES.has(b.currentVillage))return respond(400,{error:'Invalid currentVillage'});currentVillage=b.currentVillage;}
+      if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return respond(400,{error:'posX and posY must be finite numbers'});
+      repo.savePosition(user.id,{posX:b.posX,posY:b.posY,currentVillage,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});return respond(200,{ok:true,savedAt:Date.now()});
     }
     if(path.startsWith('/admin/')){
       const user=requireAuth(req,res);if(!user)return;if(!requireAdmin(user,res))return;
-      if(method==='GET'&&path==='/admin/players')return send(res,200,{players:repo.listPlayers()});
-      let m=path.match(/^\/admin\/players\/(\d+)$/);if(method==='GET'&&m){const detail=repo.playerDetail(Number(m[1]));return detail?send(res,200,detail):send(res,404,{error:'Player not found'});}
+      if(method==='GET'&&path==='/admin/players')return respond(200,{players:repo.listPlayers()});
+      let m=path.match(/^\/admin\/players\/(\d+)$/);if(method==='GET'&&m){const detail=repo.playerDetail(Number(m[1]));return detail?respond(200,detail):respond(404,{error:'Player not found'});}
       m=path.match(/^\/admin\/players\/(\d+)\/(spawn-item|set-level|set-exp|unlock-seed|reset-quest)$/);
-      if(method==='POST'&&m){const id=Number(m[1]);if(!repo.userById(id))return send(res,404,{error:'Player not found'});const b=await body(req);const action=m[2];
-        if(action==='spawn-item'){if(!validString(b.itemId,100)||!Number.isSafeInteger(b.quantity)||b.quantity<1)return send(res,400,{error:'Invalid itemId/quantity'});if(!items.some(i=>i.id===b.itemId))return send(res,409,{error:'Item definitions are empty or itemId is not defined; refusing to spawn unknown item'});repo.spawnItem(id,b.itemId,b.quantity);}
-        if(action==='set-level'){if(!Number.isSafeInteger(b.level)||b.level<1)return send(res,400,{error:'level must be >= 1'});const expToNext=b.level===1?100:b.level===2?175:175+Array.from({length:b.level-2},()=>randomIntInclusive(50,100)).reduce((a,n)=>a+n,0);repo.setLevel(id,b.level,expToNext);}
-        if(action==='set-exp'){if(!Number.isSafeInteger(b.exp)||b.exp<0)return send(res,400,{error:'exp must be >= 0'});const current=repo.loadState(id).progress;let level=current.level,exp=b.exp,threshold=current.expToNextLevel;while(exp>=threshold){exp-=threshold;level++;threshold=level===2?175:threshold+randomIntInclusive(50,100);}repo.setExp(id,exp,level,threshold,current.level,b.exp-current.currentExp);}
-        if(action==='unlock-seed'){if(!validString(b.seedId,100))return send(res,400,{error:'seedId required'});if(!seeds.some(seed=>seed.id===b.seedId))return send(res,409,{error:'Seed definitions are empty or seedId is not defined; refusing to unlock unknown seed'});repo.unlockSeed(id,b.seedId);}
-        if(action==='reset-quest'){if(!validString(b.questId,100))return send(res,400,{error:'questId required'});if(!repo.resetQuest(id,b.questId))return send(res,404,{error:'Quest progress not found'});}
-        return send(res,200,{ok:true});
+      if(method==='POST'&&m){const id=Number(m[1]);if(!repo.userById(id))return respond(404,{error:'Player not found'});const b=await body(req);const action=m[2];
+        if(action==='spawn-item'){if(!validString(b.itemId,100)||!Number.isSafeInteger(b.quantity)||b.quantity<1)return respond(400,{error:'Invalid itemId/quantity'});if(!items.some(i=>i.id===b.itemId))return respond(409,{error:'Item definitions are empty or itemId is not defined; refusing to spawn unknown item'});repo.spawnItem(id,b.itemId,b.quantity);}
+        if(action==='set-level'){if(!Number.isSafeInteger(b.level)||b.level<1)return respond(400,{error:'level must be >= 1'});const expToNext=b.level===1?100:b.level===2?175:175+Array.from({length:b.level-2},()=>randomIntInclusive(50,100)).reduce((a,n)=>a+n,0);repo.setLevel(id,b.level,expToNext,seeds);}
+        if(action==='set-exp'){if(!Number.isSafeInteger(b.exp)||b.exp<0)return respond(400,{error:'exp must be >= 0'});const current=repo.loadState(id).progress;let level=current.level,exp=b.exp,threshold=current.expToNextLevel;while(exp>=threshold){exp-=threshold;level++;threshold=level===2?175:threshold+randomIntInclusive(50,100);}repo.setExp(id,exp,level,threshold,current.level,b.exp-current.currentExp,seeds);}
+        if(action==='unlock-seed'){if(!validString(b.seedId,100))return respond(400,{error:'seedId required'});if(!seeds.some(seed=>seed.id===b.seedId))return respond(409,{error:'Seed definitions are empty or seedId is not defined; refusing to unlock unknown seed'});repo.unlockSeed(id,b.seedId);}
+        if(action==='reset-quest'){if(!validString(b.questId,100))return respond(400,{error:'questId required'});if(!repo.resetQuest(id,b.questId))return respond(404,{error:'Quest progress not found'});}
+        return respond(200,{ok:true});
       }
-      if(method==='GET'&&path==='/admin/items')return send(res,200,{items});
-      return send(res,404,{error:'Admin route not found'});
+      if(method==='GET'&&path==='/admin/items')return respond(200,{items});
+      return respond(404,{error:'Admin route not found'});
     }
-    return send(res,404,{error:'Route not found'});
-  }catch(error){if(error.status>=500)console.error(error);return send(res,error.status||400,{error:error.message||'Request failed'});}
+    return respond(404,{error:'Route not found'});
+  }catch(error){if(error.status>=500)console.error(error);return respond(error.status||400,{error:error.message||'Request failed'});}
 });
 await bootstrapAdmin();
 try { pruneAuditLogs(); } catch (error) { console.error('Initial API audit retention failed:', error); }

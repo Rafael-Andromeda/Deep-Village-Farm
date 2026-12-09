@@ -11,7 +11,7 @@ export default class PlayerController {
     private readonly cursors: Phaser.Types.Input.Keyboard.CursorKeys,
     keyboard: Phaser.Input.Keyboard.KeyboardPlugin,
   ) {
-    this.keys = keyboard.addKeys("W,A,S,D") as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = keyboard.addKeys("W,A,S,D", false) as Record<string, Phaser.Input.Keyboard.Key>;
     this.animation = new PlayerAnimation(player.scene);
     this.animation.play("south", false, player);
     this.player.setMaxVelocity(PLAYER_SPEED, PLAYER_SPEED);

@@ -67,6 +67,15 @@ class PhaserWorldAssetContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "public/assets/manifest.json").read_text(encoding="utf-8"))
         self.assertIn("sprites/hoe_icon.png", {entry["path"] for entry in manifest["images"]})
 
+    def test_water_can_icon_is_valid_and_manifested(self):
+        asset_path = ROOT / "public/assets/sprites/water_can_icon.png"
+        self.assertTrue(asset_path.is_file(), "water_can_icon.png is missing from public assets")
+        with Image.open(asset_path) as image:
+            self.assertEqual(image.size, (32, 32))
+            self.assertEqual(image.mode, "RGBA")
+        manifest = json.loads((ROOT / "public/assets/manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("sprites/water_can_icon.png", {entry["path"] for entry in manifest["images"]})
+
 
 if __name__ == "__main__":
     unittest.main()

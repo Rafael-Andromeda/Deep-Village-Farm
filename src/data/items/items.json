@@ -1,0 +1,72 @@
+[
+  {
+    "id": "seed-carrot",
+    "displayName": "Starter Carrot Seed",
+    "kind": "seed",
+    "cropId": "carrot",
+    "spriteFrame": 0
+  },
+  {
+    "id": "seed-potato",
+    "displayName": "Potato Seed",
+    "kind": "seed",
+    "cropId": "potato",
+    "spriteFrame": 5
+  },
+  {
+    "id": "seed-tomato",
+    "displayName": "Tomato Seed",
+    "kind": "seed",
+    "cropId": "tomato",
+    "spriteFrame": 10
+  },
+  {
+    "id": "seed-radish",
+    "displayName": "Radish Seed",
+    "kind": "seed",
+    "cropId": "radish",
+    "spriteFrame": 15
+  },
+  {
+    "id": "seed-corn",
+    "displayName": "Corn Seed",
+    "kind": "seed",
+    "cropId": "corn",
+    "spriteFrame": 20
+  },
+  {
+    "id": "carrot",
+    "displayName": "Carrot",
+    "kind": "crop",
+    "cropId": "carrot",
+    "spriteFrame": 4
+  },
+  {
+    "id": "potato",
+    "displayName": "Potato",
+    "kind": "crop",
+    "cropId": "potato",
+    "spriteFrame": 9
+  },
+  {
+    "id": "tomato",
+    "displayName": "Tomato",
+    "kind": "crop",
+    "cropId": "tomato",
+    "spriteFrame": 14
+  },
+  {
+    "id": "radish",
+    "displayName": "Radish",
+    "kind": "crop",
+    "cropId": "radish",
+    "spriteFrame": 19
+  },
+  {
+    "id": "corn",
+    "displayName": "Corn",
+    "kind": "crop",
+    "cropId": "corn",
+    "spriteFrame": 24
+  }
+]

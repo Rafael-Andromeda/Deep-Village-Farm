@@ -35,6 +35,24 @@ export default class PreloadScene extends Phaser.Scene {
       frameWidth: 48,
       frameHeight: 48,
     });
+    this.load.spritesheet("npc-cewe-petani", "/assets/sprites/cewe-petani.png", {
+      frameWidth: 44,
+      frameHeight: 44,
+    });
+    this.load.spritesheet("npc-cowok-blankonan", "/assets/sprites/cowok-blankonan.png", {
+      frameWidth: 48,
+      frameHeight: 48,
+    });
+    this.load.spritesheet("npc-cowopokonya", "/assets/sprites/cowopokonya.png", {
+      frameWidth: 48,
+      frameHeight: 48,
+    });
+    this.load.spritesheet("crops-growth", "/assets/sprites/crops_growth.png", {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+    this.load.image("hoe-icon", "/assets/sprites/hoe_icon.png");
+    this.load.image("water-can-icon", "/assets/sprites/water_can_icon.png");
   }
 
   create(): void {
