@@ -114,6 +114,85 @@ export class Repository {
   setLevel(userId,level,expToNextLevel) { inTransaction(this.db,()=>{const old=this.db.prepare('SELECT level FROM player_progress WHERE user_id=?').get(userId);this.db.prepare('UPDATE player_progress SET level=?,current_exp=0,exp_to_next_level=?,updated_at=? WHERE user_id=?').run(level,expToNextLevel,now(),userId);this.recordExp(userId,{amount:0,source:'admin:set-level',previousLevel:old.level,newLevel:level});}); }
   setExp(userId,exp,level,expToNextLevel,previousLevel,amount) { inTransaction(this.db,()=>{this.db.prepare('UPDATE player_progress SET level=?,current_exp=?,exp_to_next_level=?,updated_at=? WHERE user_id=?').run(level,exp,expToNextLevel,now(),userId);this.recordExp(userId,{amount,source:'admin:set-exp',previousLevel,newLevel:level});}); }
   unlockSeed(userId,seedId) { this.db.prepare('INSERT OR IGNORE INTO unlocked_seeds(user_id,seed_id,unlocked_at) VALUES(?,?,?)').run(userId,seedId,now()); }
+
+  applyNpcTalk({ userId, eventId, npcId, questDefinitions, nextExpThreshold }) {
+    return inTransaction(this.db, () => {
+      const prior = this.db.prepare('SELECT action_type FROM gameplay_action_receipts WHERE user_id=? AND event_id=?').get(userId, eventId);
+      if (prior) { if (prior.action_type !== 'TALK_TO_NPC') throw new Error('Idempotency key already used for another action'); return { duplicate: true, completedQuests: [], expAwarded: 0 }; }
+      const active = this.db.prepare("SELECT quest_id AS questId,quest_type AS questType,npc_id AS npcId,status,progress_data AS progressData FROM quest_progress WHERE user_id=? AND status='in_progress'").all(userId);
+      let expAwarded = 0;
+      const completedQuests = [];
+      for (const row of active) {
+        const definition = questDefinitions.find(q => q.id === row.questId);
+        if (!definition) continue;
+        const objectives = row.progressData ? JSON.parse(row.progressData) : [];
+        let changed = false;
+        for (const objective of objectives) {
+          if (objective.type !== 'TALK_TO_NPC' || objective.targetId !== npcId) continue;
+          if (objective.currentCount >= objective.requiredCount) continue;
+          objective.currentCount += 1;
+          changed = true;
+        }
+        if (!changed) continue;
+        const done = objectives.length > 0 && objectives.every(o => o.currentCount >= o.requiredCount);
+        const timestamp = now();
+        if (!done) {
+          this.db.prepare('UPDATE quest_progress SET progress_data=? WHERE user_id=? AND quest_id=?')
+            .run(JSON.stringify(objectives), userId, row.questId);
+          continue;
+        }
+        this.db.prepare("UPDATE quest_progress SET progress_data=?,status='completed',completed_at=? WHERE user_id=? AND quest_id=?")
+          .run(JSON.stringify(objectives), timestamp, userId, row.questId);
+        const reward = Number.isSafeInteger(definition.expReward) && definition.expReward > 0 ? definition.expReward : 0;
+        if (reward > 0) {
+          const progress = this.db.prepare('SELECT level,current_exp AS currentExp,exp_to_next_level AS threshold FROM player_progress WHERE user_id=?').get(userId);
+          let level = progress.level, exp = progress.currentExp + reward, threshold = progress.threshold;
+          while (exp >= threshold) { exp -= threshold; level += 1; threshold = nextExpThreshold(level, threshold); }
+          this.db.prepare('UPDATE player_progress SET level=?,current_exp=?,exp_to_next_level=?,updated_at=? WHERE user_id=?')
+            .run(level, exp, threshold, timestamp, userId);
+          this.recordExp(userId, { amount: reward, source: `quest:${row.questId}`, previousLevel: progress.level, newLevel: level });
+          expAwarded += reward;
+        }
+        completedQuests.push({ questId: row.questId, expReward: reward });
+      }
+      this.db.prepare('INSERT INTO gameplay_action_receipts(user_id,event_id,action_type,created_at) VALUES(?,?,?,?)')
+        .run(userId, eventId, 'TALK_TO_NPC', now());
+      this.db.prepare('INSERT INTO npc_relationship(user_id,npc_id,affinity) VALUES(?,?,1) ON CONFLICT(user_id,npc_id) DO UPDATE SET affinity=affinity+1')
+        .run(userId, npcId);
+      return { duplicate: false, completedQuests, expAwarded };
+    });
+  }
+  tillPlotAndProgressQuest({ userId, eventId, plotId, questDefinitions }) {
+    return inTransaction(this.db, () => {
+      const prior = this.db.prepare('SELECT action_type FROM gameplay_action_receipts WHERE user_id=? AND event_id=?').get(userId, eventId);
+      if (prior) { if (prior.action_type !== 'TILL_SOIL') throw new Error('Idempotency key already used for another action'); return { duplicate: true, completedQuests: [] }; }
+      const existing = this.db.prepare('SELECT tilled,status,crop_id FROM farm_plots WHERE user_id=? AND plot_id=?').get(userId, plotId);
+      if (existing?.tilled) throw new Error('Plot is already tilled');
+      if (existing && (existing.crop_id || existing.status !== 'empty')) throw new Error('Plot cannot be tilled in its current state');
+      if (existing) this.db.prepare('UPDATE farm_plots SET tilled=1 WHERE user_id=? AND plot_id=?').run(userId, plotId);
+      else this.db.prepare("INSERT INTO farm_plots(plot_id,user_id,tilled,status) VALUES(?,?,1,'empty')").run(plotId, userId);
+      const active = this.db.prepare("SELECT quest_id AS questId,progress_data AS progressData FROM quest_progress WHERE user_id=? AND status='in_progress'").all(userId);
+      const completedQuests = [];
+      for (const row of active) {
+        const objectives = row.progressData ? JSON.parse(row.progressData) : [];
+        let changed = false;
+        for (const objective of objectives) {
+          if (objective.type === 'TILL_SOIL' && objective.currentCount < objective.requiredCount) {
+            objective.currentCount += 1; changed = true;
+          }
+        }
+        if (!changed) continue;
+        const done = objectives.length > 0 && objectives.every(o => o.currentCount >= o.requiredCount);
+        this.db.prepare(`UPDATE quest_progress SET progress_data=?${done ? ",status='completed',completed_at=?" : ""} WHERE user_id=? AND quest_id=?`)
+          .run(...(done ? [JSON.stringify(objectives), now(), userId, row.questId] : [JSON.stringify(objectives), userId, row.questId]));
+        if (done) completedQuests.push(row.questId);
+      }
+      this.db.prepare('INSERT INTO gameplay_action_receipts(user_id,event_id,action_type,created_at) VALUES(?,?,?,?)')
+        .run(userId, eventId, 'TILL_SOIL', now());
+      return { duplicate: false, completedQuests };
+    });
+  }
+
   resetQuest(userId,questId) {
     const result=this.db.prepare(`UPDATE quest_progress SET status='not_started',progress_data=NULL,started_at=NULL,completed_at=NULL WHERE user_id=? AND quest_id=?`).run(userId,questId);
     return result.changes===1;

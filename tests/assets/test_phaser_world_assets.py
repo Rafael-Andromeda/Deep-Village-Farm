@@ -1,5 +1,6 @@
 import json
 import unittest
+import zipfile
 from pathlib import Path
 
 from PIL import Image
@@ -51,6 +52,20 @@ class PhaserWorldAssetContractTests(unittest.TestCase):
         with Image.open(ROOT / "public/assets/sprites/player-idle-walking.png") as image:
             self.assertEqual(image.size, (72 * 48, 48))
             self.assertEqual(image.width // 48, 72)
+    def test_official_hoe_icon_is_integrated_and_manifested(self):
+        asset_path = ROOT / "public/assets/sprites/hoe_icon.png"
+        archive_path = ROOT / "source-assets/ALL-ASSET-YANG-DIPAKAI.zip"
+        with zipfile.ZipFile(archive_path) as archive:
+            source_name = next(name for name in archive.namelist() if name.endswith("/hoe_icon.png"))
+            source_bytes = archive.read(source_name)
+
+        self.assertTrue(asset_path.is_file(), "Official hoe icon is missing from public assets")
+        self.assertEqual(asset_path.read_bytes(), source_bytes)
+        with Image.open(asset_path) as image:
+            self.assertEqual(image.size, (32, 32))
+            self.assertEqual(image.mode, "RGBA")
+        manifest = json.loads((ROOT / "public/assets/manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("sprites/hoe_icon.png", {entry["path"] for entry in manifest["images"]})
 
 
 if __name__ == "__main__":

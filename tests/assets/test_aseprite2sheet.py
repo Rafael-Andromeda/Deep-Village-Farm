@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,7 +20,7 @@ class AsepriteConverterTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([
-                'python', str(ROOT / 'tools/scripts/aseprite2sheet.py'),
+                sys.executable, str(ROOT / 'tools/scripts/aseprite2sheet.py'),
                 '--input', str(source), '--out', tmp,
             ], check=True, capture_output=True, text=True)
             for stem, (count, fw, fh, tag_names) in expected.items():

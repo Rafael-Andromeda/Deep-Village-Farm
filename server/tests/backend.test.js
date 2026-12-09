@@ -17,7 +17,7 @@ function fixture(t) {
 test('migration creates required tables and enforces foreign keys',t=>{
   const {db}=fixture(t);
   const names=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x=>x.name);
-  for(const name of ['users','player_progress','inventory_items','farm_plots','quest_progress','unlocked_seeds','npc_relationship','sessions','api_audit_log'])assert.ok(names.includes(name));
+  for(const name of ['users','player_progress','inventory_items','farm_plots','quest_progress','unlocked_seeds','npc_relationship','sessions','api_audit_log','gameplay_action_receipts'])assert.ok(names.includes(name));
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys,1);
   assert.throws(()=>db.prepare("INSERT INTO inventory_items(user_id,item_id,quantity) VALUES(999,'seed',1)").run());
 });
@@ -56,7 +56,7 @@ test('user state and session survive closing and reopening SQLite database',t=>{
   assert.equal(reopened.session('persisted-token').user_id,id);
   const state=reopened.loadState(id);
   assert.equal(state.progress.posX,31);assert.equal(state.progress.posY,42);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,3);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,5);
 });
 
 test('admin progression changes write an EXP audit log',t=>{
@@ -117,4 +117,181 @@ test('API audit retention deletes only expired rows in bounded batches',t=>{
   assert.equal(db.prepare("SELECT path FROM api_audit_log").get().path,'/recent');
   assert.throws(()=>repo.pruneApiAuditLogs({cutoff:-1}));
   assert.throws(()=>repo.pruneApiAuditLogs({cutoff:old,limit:0}));
+});
+
+
+test('authoritative NPC talk completes MQ-01 once and persists reward, EXP audit, relationship, and idempotency',t=>{
+  const {repo}=fixture(t);const id=repo.createUser({username:'quest-talk',passwordHash:'hash'});
+  const q={id:'MQ-01',questType:'main',npcId:'elder-rowan',objectives:[{type:'TALK_TO_NPC',targetId:'elder-rowan',requiredCount:1,currentCount:0}],expReward:100};
+  assert.deepEqual(repo.startQuest(id,q),{started:true,alreadyStarted:false});
+  const nextExpThreshold=(level,previous)=>level===2?175:previous+50;
+  const first=repo.applyNpcTalk({userId:id,eventId:'talk-001',npcId:'elder-rowan',questDefinitions:[q],nextExpThreshold});
+  assert.equal(first.duplicate,false);assert.equal(first.expAwarded,100);
+  assert.deepEqual(first.completedQuests,[{questId:'MQ-01',expReward:100}]);
+  const second=repo.applyNpcTalk({userId:id,eventId:'talk-001',npcId:'elder-rowan',questDefinitions:[q],nextExpThreshold});
+  assert.equal(second.duplicate,true);
+  const state=repo.loadState(id);
+  assert.equal(state.quests[0].status,'completed');assert.equal(state.progress.level,2);assert.equal(state.progress.currentExp,0);
+  assert.equal(state.npcRelationships[0].affinity,1);assert.equal(repo.expLog(id)[0].source,'quest:MQ-01');
+});
+
+test('an idempotency event ID cannot be reused for a different gameplay action',t=>{
+  const {repo}=fixture(t);const id=repo.createUser({username:'cross-action-replay',passwordHash:'hash'});
+  repo.applyNpcTalk({userId:id,eventId:'shared-event-id',npcId:'elder-rowan',questDefinitions:[],nextExpThreshold:(level,previous)=>previous+50});
+  assert.throws(()=>repo.tillPlotAndProgressQuest({userId:id,eventId:'shared-event-id',plotId:'meadow:plot:9_9',questDefinitions:[]}),/already used for another action/);
+  assert.equal(repo.loadState(id).farmPlots.length,0);
+});
+
+test('NPC talk transaction rolls back quest, EXP, and affinity when receipt persistence fails',t=>{
+  const {db,repo}=fixture(t);const id=repo.createUser({username:'talk-rollback',passwordHash:'hash'});
+  const q={id:'MQ-01',questType:'main',npcId:'elder-rowan',objectives:[{type:'TALK_TO_NPC',targetId:'elder-rowan',requiredCount:1,currentCount:0}],expReward:100};
+  repo.startQuest(id,q);
+  db.exec(`CREATE TRIGGER reject_talk_receipt BEFORE INSERT ON gameplay_action_receipts
+    WHEN NEW.action_type='TALK_TO_NPC' BEGIN SELECT RAISE(ABORT,'forced receipt failure'); END;`);
+  assert.throws(()=>repo.applyNpcTalk({userId:id,eventId:'talk-rollback-001',npcId:'elder-rowan',questDefinitions:[q],nextExpThreshold:(level,previous)=>level===2?175:previous+50}),/forced receipt failure/);
+  const state=repo.loadState(id);
+  assert.equal(state.quests[0].status,'in_progress');
+  assert.equal(state.quests[0].objectives[0].currentCount,0);
+  assert.equal(state.progress.level,1);assert.equal(state.progress.currentExp,0);
+  assert.equal(state.npcRelationships.length,0);assert.equal(repo.expLog(id).length,0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM gameplay_action_receipts WHERE user_id=?').get(id).n,0);
+});
+
+test('authoritative till-soil action persists plot and completes MQ-02 with official +100 EXP reward once',t=>{
+  const {repo}=fixture(t);const id=repo.createUser({username:'quest-till',passwordHash:'hash'});
+  const q={id:'MQ-02',questType:'main',npcId:'lily',objectives:[{type:'TILL_SOIL',requiredCount:1,currentCount:0}],expReward:100};
+  repo.startQuest(id,q);
+  const nextExpThreshold=(level,previous)=>level===2?175:previous+50;
+  const result=repo.tillPlotAndProgressQuest({userId:id,eventId:'till-001',plotId:'meadow:plot:2_3',questDefinitions:[q],nextExpThreshold});
+  assert.equal(result.duplicate,false);
+  assert.equal(result.expAwarded,100);
+  assert.deepEqual(result.completedQuests,[{questId:'MQ-02',expReward:100}]);
+  const state=repo.loadState(id);
+  assert.equal(state.farmPlots[0].tilled,true);
+  assert.equal(state.quests[0].status,'completed');
+  assert.equal(state.progress.level,2);
+  assert.equal(state.progress.currentExp,0);
+  assert.equal(repo.expLog(id).length,1);
+  assert.equal(repo.expLog(id)[0].source,'quest:MQ-02');
+  const replay=repo.tillPlotAndProgressQuest({userId:id,eventId:'till-001',plotId:'meadow:plot:2_3',questDefinitions:[q],nextExpThreshold});
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.expAwarded,0);
+  assert.equal(repo.expLog(id).length,1);
+});
+
+
+test('the same Meadow plot coordinate can be owned independently by different players',t=>{
+  const {repo}=fixture(t);
+  const alice=repo.createUser({username:'plot-owner-alice',passwordHash:'hash'});
+  const bob=repo.createUser({username:'plot-owner-bob',passwordHash:'hash'});
+  const plotId='meadow:plot:12_7';
+  repo.tillPlotAndProgressQuest({userId:alice,eventId:'alice-till',plotId,questDefinitions:[]});
+  repo.tillPlotAndProgressQuest({userId:bob,eventId:'bob-till',plotId,questDefinitions:[]});
+  assert.deepEqual(repo.loadState(alice).farmPlots.map(plot=>plot.plotId),[plotId]);
+  assert.deepEqual(repo.loadState(bob).farmPlots.map(plot=>plot.plotId),[plotId]);
+});
+
+test('migration preserves legacy plot state while allowing per-player plot ownership',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'dvf-plot-migration-'));
+  const filename=join(dir,'game.db');
+  let db=openDatabase({filename,migrationFile:join(process.cwd(),'src/persistence/migrations/001_init.sql')});
+  db.prepare("INSERT INTO users(username,password_hash,created_at) VALUES('legacy-farmer','hash',1)").run();
+  db.prepare('INSERT INTO player_progress(user_id,last_saved_real_at,updated_at) VALUES(1,1,1)').run();
+  db.prepare("INSERT INTO farm_plots(plot_id,user_id,tilled,status) VALUES('meadow:plot:5_6',1,1,'empty')").run();
+  db.close();
+
+  db=openDatabase({filename,migrationDir:join(process.cwd(),'src/persistence/migrations')});
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  const repo=new Repository(db);
+  const second=repo.createUser({username:'new-farmer',passwordHash:'hash'});
+  repo.tillPlotAndProgressQuest({userId:second,eventId:'new-farmer-till',plotId:'meadow:plot:5_6',questDefinitions:[]});
+  assert.equal(repo.loadState(1).farmPlots[0].tilled,true);
+  assert.equal(repo.loadState(second).farmPlots[0].tilled,true);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM farm_plots WHERE plot_id=?').get('meadow:plot:5_6').count,2);
+});
+
+test('MQ-10 can complete only after the Level 10 gate and awards its explicit EXP once',t=>{
+  const {repo}=fixture(t);const id=repo.createUser({username:'quest-mq10',passwordHash:'hash'});
+  repo.setLevel(id,10,500);
+  const q={id:'MQ-10',questType:'main',npcId:'elder-rowan',objectives:[{type:'TALK_TO_NPC',targetId:'elder-rowan',requiredCount:1,currentCount:0}],expReward:150};
+  repo.startQuest(id,q);
+  const result=repo.applyNpcTalk({userId:id,eventId:'mq10-talk',npcId:'elder-rowan',questDefinitions:[q],nextExpThreshold:(level,previous)=>previous+50});
+  assert.deepEqual(result.completedQuests,[{questId:'MQ-10',expReward:150}]);
+  assert.equal(repo.loadState(id).quests[0].status,'completed');
+  assert.equal(repo.expLog(id)[0].source,'quest:MQ-10');
+});
+
+test('MQ-04 talk progress is persisted but does not complete before its harvest objective',t=>{
+  const {repo}=fixture(t);const id=repo.createUser({username:'quest-mq04',passwordHash:'hash'});
+  const q={id:'MQ-04',questType:'main',npcId:'elder-rowan',objectives:[
+    {type:'HARVEST_CROP',requiredCount:1,currentCount:0},
+    {type:'TALK_TO_NPC',targetId:'elder-rowan',requiredCount:1,currentCount:0}
+  ],expReward:150};
+  repo.startQuest(id,q);
+  const result=repo.applyNpcTalk({userId:id,eventId:'mq04-talk',npcId:'elder-rowan',questDefinitions:[q],nextExpThreshold:(level,previous)=>previous+50});
+  assert.equal(result.completedQuests.length,0);
+  const quest=repo.loadState(id).quests[0];
+  assert.equal(quest.status,'in_progress');
+  assert.deepEqual(quest.objectives.map(o=>o.currentCount),[0,1]);
+  assert.equal(repo.expLog(id).length,0);
+});
+
+test('authoritative gameplay actions, quest state, EXP audit, and replay receipts survive SQLite restart',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'dvf-gameplay-restart-'));
+  const filename=join(dir,'game.db');
+  let db=openDatabase({filename,migrationDir:join(process.cwd(),'src/persistence/migrations')});
+  let repo=new Repository(db);
+  const id=repo.createUser({username:'gameplay-restart',passwordHash:'hash'});
+  const mq1={id:'MQ-01',questType:'main',npcId:'elder-rowan',objectives:[{type:'TALK_TO_NPC',targetId:'elder-rowan',requiredCount:1,currentCount:0}],expReward:100};
+  const mq2={id:'MQ-02',questType:'main',npcId:'lily',objectives:[{type:'TILL_SOIL',requiredCount:1,currentCount:0}],expReward:100};
+  repo.startQuest(id,mq1);repo.startQuest(id,mq2);
+  const nextExpThreshold=(level,previous)=>level===2?175:previous+50;
+  repo.applyNpcTalk({userId:id,eventId:'restart-talk',npcId:'elder-rowan',questDefinitions:[mq1,mq2],nextExpThreshold});
+  repo.tillPlotAndProgressQuest({userId:id,eventId:'restart-till',plotId:'meadow:plot:4_7',questDefinitions:[mq1,mq2],nextExpThreshold});
+  db.close();
+  db=openDatabase({filename,migrationDir:join(process.cwd(),'src/persistence/migrations')});
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  repo=new Repository(db);
+  const state=repo.loadState(id);
+  assert.equal(state.progress.level,2);
+  assert.equal(state.progress.currentExp,100);
+  assert.equal(state.quests.find(q=>q.questId==='MQ-01').status,'completed');
+  assert.equal(state.quests.find(q=>q.questId==='MQ-02').status,'completed');
+  assert.equal(state.farmPlots.find(p=>p.plotId==='meadow:plot:4_7').tilled,true);
+  assert.equal(state.npcRelationships.find(n=>n.npcId==='elder-rowan').affinity,1);
+  assert.equal(repo.expLog(id).filter(e=>e.source==='quest:MQ-01').length,1);
+  assert.equal(repo.expLog(id).filter(e=>e.source==='quest:MQ-02').length,1);
+  assert.equal(repo.applyNpcTalk({userId:id,eventId:'restart-talk',npcId:'elder-rowan',questDefinitions:[mq1,mq2],nextExpThreshold}).duplicate,true);
+  assert.equal(repo.tillPlotAndProgressQuest({userId:id,eventId:'restart-till',plotId:'meadow:plot:4_7',questDefinitions:[mq1,mq2],nextExpThreshold}).duplicate,true);
+  assert.equal(repo.loadState(id).npcRelationships[0].affinity,1);
+  assert.equal(repo.expLog(id).length,2);
+});
+
+test('till-soil transaction rolls back plot, quest progress, and EXP when receipt persistence fails',t=>{
+  const {db,repo}=fixture(t);const id=repo.createUser({username:'till-rollback',passwordHash:'hash'});
+  const quest={id:'MQ-02',questType:'main',npcId:'lily',objectives:[{type:'TILL_SOIL',requiredCount:1,currentCount:0}],expReward:100};
+  repo.startQuest(id,quest);
+  db.exec("CREATE TRIGGER reject_till_receipt BEFORE INSERT ON gameplay_action_receipts WHEN NEW.action_type='TILL_SOIL' BEGIN SELECT RAISE(ABORT,'forced receipt failure'); END;");
+  assert.throws(()=>repo.tillPlotAndProgressQuest({userId:id,eventId:'rollback-till',plotId:'meadow:plot:8_2',questDefinitions:[quest],nextExpThreshold:(l,p)=>l===2?175:p+50}),/forced receipt failure/);
+  assert.equal(repo.loadState(id).farmPlots.length,0);
+  assert.equal(repo.loadState(id).quests[0].status,'in_progress');
+  assert.equal(repo.loadState(id).quests[0].objectives[0].currentCount,0);
+  assert.equal(repo.loadState(id).progress.level,1);
+  assert.equal(repo.loadState(id).progress.currentExp,0);
+  assert.equal(repo.expLog(id).length,0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM gameplay_action_receipts WHERE user_id=?').get(id).n,0);
+});
+
+test('savePosition persists optional currentVillage without breaking legacy position-only calls',t=>{
+  const {repo}=fixture(t);const id=repo.createUser({username:'village-save',passwordHash:'hash'});
+  assert.equal(repo.loadState(id).progress.currentVillage,'meadow-windmill');
+  repo.savePosition(id,{posX:120,posY:240,currentVillage:'hidden-oasis',gameMinutesPerRealSecond:0});
+  let progress=repo.loadState(id).progress;
+  assert.equal(progress.currentVillage,'hidden-oasis');
+  assert.equal(progress.posX,120);
+  assert.equal(progress.posY,240);
+  repo.savePosition(id,{posX:150,posY:260,gameMinutesPerRealSecond:0});
+  progress=repo.loadState(id).progress;
+  assert.equal(progress.currentVillage,'hidden-oasis');
+  assert.equal(progress.posX,150);
 });

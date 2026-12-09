@@ -24,12 +24,14 @@ const readArray = (file) => { if (!existsSync(file)) return []; const raw=readFi
 const crops = readArray(cropsFile);
 const items = readArray(itemsFile);
 const seeds = readArray(seedsFile);
-const questDefinitions = ['meadow-windmill','hidden-oasis','hot-spring-pine'].flatMap(village=>readArray(resolve(`../src/data/villages/${village}/quests.json`)));
-const npcDefinitions = ['meadow-windmill','hidden-oasis','hot-spring-pine'].flatMap(village=>readArray(resolve(`../src/data/villages/${village}/npcs.json`)));
+const questDefinitions = readArray(resolve('../src/data/villages/meadow-windmill/quests.json'));
+// Only Meadow Windmill is an active gameplay area; Oasis remains exploration-only.
+const npcDefinitions = readArray(resolve('../src/data/villages/meadow-windmill/npcs.json'));
 const npcIds = new Set(npcDefinitions.map(npc=>npc.id));
 const meadowDialogue = JSON.parse(readFileSync(resolve('../src/data/dialogue/meadow-windmill-map1.json'),'utf8'));
 let rngState = Number(process.env.LEVEL_RNG_SEED || 0x5eed1234) >>> 0;
 function randomIntInclusive(min,max){let t=(rngState+=0x6d2b79f5);t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);const unit=((t^(t>>>14))>>>0)/4294967296;return min+Math.floor(unit*(max-min+1));}
+function nextExpThreshold(level, previousThreshold) { return level === 2 ? 175 : previousThreshold + randomIntInclusive(50,100); }
 
 async function bootstrapAdmin() {
   const username=process.env.ADMIN_USERNAME, password=process.env.ADMIN_PASSWORD;
@@ -154,6 +156,24 @@ const server=createServer(async(req,res)=>{
       if(npcId)dialogues=dialogues.filter(d=>d.npcIds.includes(npcId));
       return send(res,200,{source:meadowDialogue.source,map:meadowDialogue.map,village:'meadow-windmill',dialogues});
     }
+    if(method==='POST'&&path==='/player/npc/talk'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.npcId,100)||!validString(b.eventId,120))return send(res,400,{error:'npcId and eventId are required'});
+      if(!npcIds.has(b.npcId))return send(res,404,{error:'NPC is not part of Meadow Windmill gameplay'});
+      const result=repo.applyNpcTalk({userId:user.id,eventId:b.eventId,npcId:b.npcId,questDefinitions,nextExpThreshold});
+      return send(res,200,{ok:true,...result});
+    }
+    if(method==='POST'&&path==='/player/actions/till-soil'){
+      const user=requireAuth(req,res);if(!user)return;const b=await body(req);
+      if(!validString(b.plotId,120)||!validString(b.eventId,120))return send(res,400,{error:'plotId and eventId are required'});
+      if(!b.plotId.startsWith('meadow:'))return send(res,400,{error:'Only Meadow Windmill farm plots are supported'});
+      const result=repo.tillPlotAndProgressQuest({userId:user.id,eventId:b.eventId,plotId:b.plotId,questDefinitions});
+      return send(res,200,{ok:true,...result});
+    }
+    if(method==='POST'&&['/player/actions/plant-crop','/player/actions/water-crop','/player/actions/harvest-crop','/player/actions/deliver-item'].includes(path)){
+      const user=requireAuth(req,res);if(!user)return;await body(req);
+      return send(res,409,{error:'Action is blocked until official crop, seed, and item definitions are supplied; no gameplay state was changed'});
+    }
     if(method==='GET'&&path==='/player/quests'){
       const user=requireAuth(req,res);if(!user)return;
       return send(res,200,{definitions:questDefinitions,progress:repo.questProgress(user.id)});
@@ -163,6 +183,7 @@ const server=createServer(async(req,res)=>{
       if(!validString(b.questId,100))return send(res,400,{error:'questId required'});
       const quest=questDefinitions.find(q=>q.id===b.questId);if(!quest)return send(res,404,{error:'Quest definition not found'});
       if(!npcIds.has(quest.npcId)&&quest.npcId!==null)return send(res,409,{error:'Quest references an unknown NPC'});
+      if(quest.id==='MQ-10'&&repo.loadState(user.id).progress.level<10)return send(res,409,{error:'MQ-10 requires player level 10'});
       const result=repo.startQuest(user.id,quest);
       if(!result.started)return send(res,409,{error:result.reason});
       return send(res,result.alreadyStarted?200:201,{ok:true,questId:quest.id,alreadyStarted:result.alreadyStarted});

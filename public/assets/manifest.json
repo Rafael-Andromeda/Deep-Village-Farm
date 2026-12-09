@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-08T23:27:40Z",
+  "generated": "2026-12-09T01:58:08Z",
   "maps": [
     {
       "key": "maps/hidden-oasis/map",
@@ -48,6 +48,10 @@
     }
   ],
   "images": [
+    {
+      "key": "sprites/hoe_icon",
+      "path": "sprites/hoe_icon.png"
+    },
     {
       "key": "tilesets/hidden-oasis/desert_master_16x16",
       "path": "tilesets/hidden-oasis/desert_master_16x16.png"
