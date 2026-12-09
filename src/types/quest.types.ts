@@ -29,7 +29,7 @@ export interface QuestDefinition {
   npcId: string | null;
   title: string;
   objectives: QuestObjective[];
-  expReward: number;
+  expReward?: number;
   itemRewards?: QuestItemReward[];
   unlocksSeedId?: string;
   unlocksVillage?: string;

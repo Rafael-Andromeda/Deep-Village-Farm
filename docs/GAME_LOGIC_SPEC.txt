@@ -10,6 +10,95 @@ dengan dokumen ini, DOKUMEN INI YANG MENANG, khususnya soal story/quest
 atau perbaikan bangunan).
 
 ================================================================================
+ADDENDUM OTORITATIF — KONDISI CHECKPOINT V16 (2026-12-09)
+================================================================================
+Bagian ini memperbarui dan mengesampingkan instruksi lama yang bertentangan
+di dokumen ini. Untuk scope implementasi checkpoint V16/V17, aturan berikut
+menjadi acuan:
+
+1. AREA
+   - Meadow Windmill adalah area awal/default dan satu-satunya area dengan
+     scope gameplay aktif pada checkpoint ini.
+   - Hidden Oasis hanya area eksplorasi/map. Jangan menambahkan NPC, dialog,
+     quest, reward, item khusus, objective, atau interaksi gameplay di Oasis.
+   - Hot Spring Pine dan konten desa lain belum menjadi target implementasi
+     sampai ada sumber asset/data dan keputusan scope yang terkonfirmasi.
+
+2. CERITA DAN QUEST
+   - Sumber dialog Meadow Map 1 adalah:
+     `source-assets/ALL-ASSET-YANG-DIPAKAI.zip`, file
+     `ALL ASSET YANG DIPAKAI/Naskah_Dialog_Greenvale_Map1_Interaktif (1).docx`.
+     Baca naskah asli sebelum mengimplementasikan dialog. Pertahankan teks,
+     urutan, nama karakter, pilihan, dan konteks dialog; jangan menulis ulang
+     dialog berdasarkan ringkasan.
+   - Sumber tersebut mencakup MQ-01 sampai MQ-10 untuk Meadow Windmill:
+     Elder Rowan, Lily, Bram, Mira, dan The Wanderer.
+   - Jangan mengarang quest MQ-11..MQ-30, side quest, daily quest, NPC desa
+     lain, jumlah item, jenis benih, reward, atau detail objective yang tidak
+     dinyatakan oleh sumber.
+   - Detail yang eksplisit di naskah termasuk barter 30 hasil panen kepada
+     Bram pada MQ-06. Untuk objective lain yang tidak menyebut jumlah/ID
+     item, jangan menetapkan angka atau item tertentu tanpa sumber tambahan.
+   - Naskah MQ-10 menyebut Seal of Fertility, surat untuk Amara, dan jalur
+     Hidden Oasis. Namun aturan gameplay proyek menghapus Ancient Seals dan
+     Oasis tidak memiliki NPC/quest/reward/interaksi. Pertahankan teks naskah
+     sebagai sumber naratif, tetapi JANGAN membuat Seal sebagai item/reward,
+     jangan membuat quest/dialog Amara, dan jangan mengimplementasikan
+     gameplay Oasis. Jangan diam-diam mengubah teks sumber; catat konflik ini
+     jika integrasi dialog memerlukan keputusan naratif lebih lanjut.
+   - Enam objective type yang diizinkan tetap:
+     TALK_TO_NPC, TILL_SOIL, PLANT_CROP, WATER_CROP, HARVEST_CROP,
+     DELIVER_ITEM. Tidak ada objective lain.
+
+3. NPC / QUEST IMPLEMENTATION STATUS
+   - Keberadaan naskah DOCX bukan berarti dialog sudah berjalan di game.
+   - Audit ZIP `Main-Structure-Deep-Village-Farm.zip` menemukan file berikut
+     berukuran 0 byte: DialogueManager.ts, NPCManager.ts,
+     RelationshipSystem.ts, DialogueController.ts, NPC.ts, NPCController.ts,
+     QuestManager.ts, MainQuest.ts, QuestReward.ts,
+     `src/data/villages/meadow-windmill/npcs.json`,
+     `src/data/villages/meadow-windmill/quests.json`, dan
+     `docs/QUEST_DESIGN.md`. Audit source aktual tetap wajib dilakukan karena
+     isi checkpoint V16 dapat berbeda dari arsip struktur tersebut.
+   - Backend saat ini memiliki endpoint `POST /player/quest/start` untuk
+     mencatat start quest dan locking NPC dasar. Ini BUKAN sistem quest
+     lengkap: objective progress, completion, claim, reward, dan dialog runtime
+     belum terintegrasi penuh.
+   - SQLite schema/repository memiliki struktur untuk beberapa state pemain,
+     tetapi API normal `/player/save` dan logout hanya menyimpan posisi.
+     Jangan mengklaim inventory, farm plots, EXP, level, atau quest gameplay
+     sudah tersimpan penuh dari alur pemain normal. `GET /player/load`
+     menjalankan offline catch-up sesuai implementasi yang ada, tetapi tidak
+     membuktikan full gameplay save flow.
+
+4. DATA ASSET
+   - `crops_growth.aseprite` tersedia sebagai spritesheet visual gabungan
+     25 frame 16x16. `hoe_icon.png` tersedia. Asset water can tidak ditemukan.
+   - `src/data/crops/crops.json`, `seeds/seeds.json`, dan `items/items.json`
+     kosong pada audit sumber sebelumnya. Visual frame bukan definisi gameplay:
+     jangan menebak ID crop/seed/item, hasil panen, durasi growth, kebutuhan
+     air, regrowth, tool stats, atau mapping frame.
+   - Pertahankan mapping visual seed frame 0, 5, 10, 15, 20 sampai ada
+     pemetaan resmi yang memperbaruinya.
+
+5. PRIORITAS V17
+   - Fokus backend/data-driven NPC-dialogue-quest dan persistence hanya
+     sejauh kontrak serta definisi resmi tersedia. Audit ulang endpoint,
+     repository, migration, tests, dan data sebelum implementasi.
+   - Integrasikan naskah MQ-01..MQ-10 tanpa mengarang teks/metadata. Bangun
+     objective/reward hanya jika datanya eksplisit atau telah dikonfirmasi
+     oleh spesifikasi sumber.
+   - Lengkapi save/load authoritative dan transactional quest/action flow
+     menggunakan API/backend yang sudah ada bila memungkinkan. Jika perlu
+     kontrak baru, dokumentasikan alasan dan jangan membuat mock persistence.
+   - Setelah backend stabil, baru hubungkan UI Phaser seperlunya. Jangan
+     memprioritaskan kosmetik frontend di atas persistence dan integritas data.
+   - Pertahankan node:sqlite, scrypt, rate limiter, dan arsitektur yang ada;
+     jangan migrasi dependency atau mengunduh dependency kecuali user meminta.
+
+================================================================================
+
+================================================================================
 BAGIAN 0 — RINGKASAN PERUBAHAN SCOPE (dari revisi cerita)
 ================================================================================
 Fitur yang DIPAKAI:
@@ -555,44 +644,55 @@ interface QuestDefinition {
   unlocksVillage?: string;       // kalau quest ini yang membuka desa baru
 }
 
-Semua 30 main quest dari dokumen cerita (MQ-01 s/d MQ-30) harus dituliskan
-sebagai data QuestDefinition mengikuti tabel EXP & objective yang sudah
-didraft di dokumen revisi cerita (lihat tabel MQ-01..MQ-30 beserta EXP-nya).
+Untuk checkpoint V16/V17, hanya MQ-01..MQ-10 Meadow Windmill yang memiliki
+sumber naskah dialog terlampir. Implementasikan hanya data yang dapat
+diverifikasi dari naskah dan spesifikasi aktif. MQ-11..MQ-30, side quest,
+daily quest, reward/item detail, dan objective yang tidak disebutkan eksplisit
+TIDAK BOLEH dikarang; tunggu sumber resmi/konfirmasi user. Lihat ADDENDUM
+OTORITATIF di bagian awal dokumen untuk batasan Oasis dan konflik naratif
+MQ-10.
 
 ================================================================================
-BAGIAN 7 — PRIORITAS IMPLEMENTASI UNTUK AGENT SELANJUTNYA
+BAGIAN 7 — PRIORITAS IMPLEMENTASI V17
 ================================================================================
-Urutan disarankan (menyambung dari NEXT_STEPS.txt sebelumnya, scene dasar
-Phaser harus sudah jalan duluan sebelum masuk ke sini):
+Urutan kerja agent berikutnya:
 
-1. Setup SQLite (better-sqlite3) di server/, buat semua tabel Bagian 3.2
-   lewat migration script (server/src/persistence/migrations/001_init.sql
-   atau pakai migration runner sederhana).
-2. Implementasi auth (register/login/session) + middleware requireAuth,
-   requireAdmin (Bagian 2).
-3. Implementasi LevelSystem.ts dengan rollNextExpRequirement (Bagian 4),
-   TULIS UNIT TEST untuk memastikan level 1->2 selalu 100, level 2->3
-   selalu 175, level 3+ incremental random 50-100 dari requirement
-   sebelumnya (taruh test di tests/progression/).
-4. Implementasi CropDefinition + FarmPlotState + CropGrowth.update
-   (Bagian 1), lengkap dengan offline catch-up saat load save.
-5. Implementasi QuestManager.canStartQuest() locking per-NPC (Bagian 5),
-   TULIS UNIT TEST untuk 3 skenario: main lock side, side lock side lain,
-   main TIDAK terkunci oleh side (taruh test di tests/quest/).
-6. Implementasi auto-save (Bagian 3.3) di server, baik event-based maupun
-   interval-based.
-7. Baru implementasi Admin Panel endpoints + minimal UI admin (Bagian 2.2).
-8. Isi 30 Main Quest data sesuai tabel MQ-01..MQ-30 dari dokumen cerita,
-   plus minimal beberapa Side Quest & Daily Quest contoh per desa (jumlah
-   pastinya menyusul, tapi strukturnya harus ikut Bagian 6).
-9. Hubungkan semua ke scene Phaser yang sudah/akan dibuat sesuai
-   NEXT_STEPS.txt sebelumnya (WorldScene render farm plot dengan sprite
-   crops.json sesuai currentStage, UIScene tampilkan quest tracker +
-   exp bar + level, dialog NPC pakai hasil canStartQuest()).
+1. Baca addendum otoritatif di awal dokumen, NEXT_STEPS.txt bagian
+   LATEST HANDOFF, dan PROGRESS_STATUS.txt. Audit source aktual sebelum
+   mengubah file; jangan mengasumsikan struktur atau status dari ZIP lama.
+2. Audit NPC/dialogue/quest runtime, API server, repository, migration, dan
+   tests. Bedakan file yang benar-benar berisi implementasi dari placeholder
+   atau file kosong.
+3. Integrasikan dialog MQ-01..MQ-10 dari DOCX sumber Map 1. Pertahankan
+   wording, urutan, pilihan dialog, karakter, dan trigger yang tertulis.
+   Jangan membuat dialog baru atau konten Oasis.
+4. Implementasikan lifecycle quest yang didukung sumber: start, objective
+   progress, completion, reward/EXP, dan persistence. Jangan menebak
+   jumlah/item/reward/objective yang tidak dinyatakan. Validasi semua
+   perubahan authoritative di backend, bukan hanya client.
+5. Audit dan lengkapi full save/load pemain (progress, inventory, farm plots,
+   quest state, unlocked seeds, dan relationship) berdasarkan schema serta
+   API nyata. Saat ini save/logout pemain normal hanya terbukti menyimpan
+   posisi; repository/schema saja bukan bukti alur gameplay sudah persist.
+6. Tambahkan test unit/integration untuk dialog/quest, NPC locking,
+   objective progress, reward, authorization, rollback/idempotency, relogin,
+   dan persistence hanya sesuai fitur yang diimplementasikan.
+7. Hubungkan UI Phaser setelah kontrak backend tersedia. Jangan membuat mock
+   API/persistence dan jangan mengklaim browser runtime lolos tanpa diuji.
+8. Jalankan seluruh test yang memungkinkan tanpa memasang/mengunduh
+   dependency. Catat setiap test yang blocked dan alasannya.
+9. Perbarui NEXT_STEPS.txt bagian LATEST HANDOFF dan PROGRESS_STATUS.txt
+   sesuai hasil aktual. Buat checkpoint ZIP hanya jika diminta user atau
+   instruksi checkpoint aktif mengharuskannya.
 
-CATATAN AKHIR: dokumen cerita asli (30 Main Quest, nama NPC per desa: Elder
-Rowan, Lily, Amara, Nara, Freya, Eira, dst) harus dipindahkan juga jadi data
-JSON/TS resmi di src/data/villages/<nama-desa>/ dan src/features/quest/ —
-jangan biarkan hanya jadi dokumen naratif, karena seluruh dialog/quest giver
-NPC bergantung pada id NPC yang konsisten dipakai juga di npc_id kolom
-database (Bagian 3.2) dan locking (Bagian 5).
+ATURAN NON-NEGOTIABLE
+---------------------
+- Meadow Windmill default; Hidden Oasis hanya eksplorasi tanpa gameplay.
+- Tidak ada mining, combat, fishing, tree chopping, dungeon, building repair,
+  Ancient Seal gameplay, atau Guardian fight.
+- Jangan mengarang crop/seed/item/tool/NPC/quest/dialogue/reward.
+- Pertahankan enam objective type pada Bagian 6.
+- Pertahankan node:sqlite, scrypt, rate limiter, dan arsitektur yang ada.
+- Pertahankan mapping visual seed frame 0, 5, 10, 15, 20.
+- Backend harus authoritative; jangan mempercayai state gameplay dari client.
+- Jangan menyatakan game playable/production-ready jika belum dibuktikan.

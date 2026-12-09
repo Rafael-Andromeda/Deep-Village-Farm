@@ -27,6 +27,7 @@ const seeds = readArray(seedsFile);
 const questDefinitions = ['meadow-windmill','hidden-oasis','hot-spring-pine'].flatMap(village=>readArray(resolve(`../src/data/villages/${village}/quests.json`)));
 const npcDefinitions = ['meadow-windmill','hidden-oasis','hot-spring-pine'].flatMap(village=>readArray(resolve(`../src/data/villages/${village}/npcs.json`)));
 const npcIds = new Set(npcDefinitions.map(npc=>npc.id));
+const meadowDialogue = JSON.parse(readFileSync(resolve('../src/data/dialogue/meadow-windmill-map1.json'),'utf8'));
 let rngState = Number(process.env.LEVEL_RNG_SEED || 0x5eed1234) >>> 0;
 function randomIntInclusive(min,max){let t=(rngState+=0x6d2b79f5);t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);const unit=((t^(t>>>14))>>>0)/4294967296;return min+Math.floor(unit*(max-min+1));}
 
@@ -142,6 +143,16 @@ const server=createServer(async(req,res)=>{
         repo.savePosition(user.id,{posX:b.posX,posY:b.posY,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
       }
       repo.deleteSession(user.token);return send(res,200,{ok:true,savedAt:Date.now()});
+    }
+    if(method==='GET'&&path==='/player/dialogue'){
+      const user=requireAuth(req,res);if(!user)return;
+      const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);
+      const questId=url.searchParams.get('questId');
+      const npcId=url.searchParams.get('npcId');
+      let dialogues=meadowDialogue.dialogues;
+      if(questId)dialogues=dialogues.filter(d=>d.questId.split('/').includes(questId));
+      if(npcId)dialogues=dialogues.filter(d=>d.npcIds.includes(npcId));
+      return send(res,200,{source:meadowDialogue.source,map:meadowDialogue.map,village:'meadow-windmill',dialogues});
     }
     if(method==='GET'&&path==='/player/quests'){
       const user=requireAuth(req,res);if(!user)return;

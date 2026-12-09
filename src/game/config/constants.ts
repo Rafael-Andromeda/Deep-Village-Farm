@@ -10,14 +10,10 @@ export const SCENES = {
   UI: "UIScene",
 } as const;
 
-// Map 1: the only fully playable map right now. Map 2 (Hidden Oasis / desert)
-// and Map 3 (Hot Spring Pine) have raw tilesets staged under
-// public/assets/tilesets but are NOT yet wired into a scene — see
-// NEXT_STEPS.txt.
+// Meadow Windmill is the default world; Hidden Oasis is an exploration map.
 export const VILLAGES = {
   MEADOW_WINDMILL: "meadow-windmill",
   HIDDEN_OASIS: "hidden-oasis",
-  HOT_SPRING_PINE: "hot-spring-pine",
 } as const;
 
 export const ACTIVE_MAP_KEY = VILLAGES.MEADOW_WINDMILL;

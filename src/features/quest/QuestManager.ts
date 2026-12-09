@@ -42,7 +42,7 @@ export function validateQuestDefinition(quest: QuestDefinition): void {
   if (!quest.id.trim()) throw new Error("Quest id must not be empty");
   if (!quest.village.trim()) throw new Error(`Quest ${quest.id} must have a village`);
   if (!quest.title.trim()) throw new Error(`Quest ${quest.id} must have a title`);
-  if (!Number.isInteger(quest.expReward) || quest.expReward < 0) throw new RangeError(`Quest ${quest.id} has invalid expReward`);
+  if (quest.expReward !== undefined && (!Number.isInteger(quest.expReward) || quest.expReward < 0)) throw new RangeError(`Quest ${quest.id} has invalid expReward`);
   if (!Array.isArray(quest.objectives) || quest.objectives.length === 0) throw new Error(`Quest ${quest.id} must have at least one objective`);
   for (const objective of quest.objectives) {
     if (!Number.isInteger(objective.requiredCount) || objective.requiredCount < 1) throw new RangeError(`Quest ${quest.id} has invalid requiredCount`);

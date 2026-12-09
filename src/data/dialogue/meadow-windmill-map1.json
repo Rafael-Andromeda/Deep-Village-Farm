@@ -1,0 +1,181 @@
+{
+  "source": "Naskah_Dialog_Greenvale_Map1_Interaktif (1).docx",
+  "sourceTitle": "NASKAH DIALOG GAME: GREENVALE — THE HEART OF NATURE",
+  "map": "Format Dialog Interaktif (Dialogue Box 2D) — Map 1: Meadow Windmill Village (MQ-01 s/d MQ-10)",
+  "language": "id",
+  "village": "meadow-windmill",
+  "dialogues": [
+    {
+      "questId": "MQ-01",
+      "title": "A New Beginning — Bertemu Elder Rowan",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Alun-alun Meadow Windmill Village   |   Trigger: Pemain baru tiba dan menemui Elder Rowan",
+      "npcIds": [
+        "elder-rowan"
+      ],
+      "script": [
+        "Elder Rowan [Tersenyum hangat]: “Ah, akhirnya kau tiba! Selamat datang di Meadow Windmill Village.”",
+        "Pemain [Menyapa sopan]: “Terima kasih, Pak Rowan. Saya sudah menerima surat dari Anda.”",
+        "Elder Rowan: “Syukurlah. Seperti yang kutulis, petak kebun di ujung jalan itu sudah siap kaugunakan.”",
+        "Pilihan Dialog Pemain:",
+        "Opsi A: “Saya sudah tidak sabar mulai berkebun!”",
+        "↳ Elder Rowan: “Hahaha! Semangat seperti itulah yang kami rindukan di desa ini.”",
+        "Opsi B: “Apakah saya perlu membuka lahan baru di sana?”",
+        "↳ Elder Rowan: “Tidak perlu, Nak. Petak kebunnya sudah tersedia dan siap diolah.”",
+        "Elder Rowan [Sedikit murung]: “Akhir-akhir ini pasar desa kita sepi, dan pesanan warga sulit terpenuhi.”",
+        "Pemain: “Apa yang bisa saya bantu di sini?”",
+        "Elder Rowan [Tersenyum]: “Mulailah dengan merawat petak kebun itu. Lily sudah menunggumu di sana.”",
+        "Pemain: “Baik, saya akan menemui Lily sekarang.”",
+        "★ MQ-01 Selesai (+100 EXP) | Akses Petak Kebun Meadow Windmill Terbuka."
+      ]
+    },
+    {
+      "questId": "MQ-02/MQ-03",
+      "title": "The Forgotten Farm & Seeds of Hope",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Petak Kebun Pribadi Pemain   |   Trigger: Pemain menemui Lily di dekat petak kebun",
+      "npcIds": [
+        "lily"
+      ],
+      "script": [
+        "Lily [Melambai ceria]: “Hai! Kau pasti petani baru yang diceritakan Pak Rowan, ya?”",
+        "Pemain: “Benar. Kamu pasti Lily?”",
+        "Lily [Mengangguk ramah]: “Iya! Kebun keluargaku ada persis di sebelah sini. Senang punya tetangga baru!”",
+        "Lily [Menyerahkan peralatan & benih]: “Ini peralatan dasar dan benih pertamamu. Pakailah untuk mengolah petak kebun ini.”",
+        "★ Item Diterima: Basic Hoe, Basic Watering Can & 5x Starter Seed",
+        "Pemain [Melihat kantong benih]: “Apakah jenis benih lain juga tersedia di desa ini?”",
+        "Lily [Tersenyum]: “Tentu! Makin tinggi level bertanimu nanti, makin banyak benih baru yang terbuka di toko desa.”",
+        "Lily [Menunjuk petak tanah]: “Sekarang coba olah petak tanah itu, tanam benihnya, lalu siram secara teratur ya!”",
+        "Pemain [Mengangguk mantap]: “Siap! Akan langsung kucoba.”"
+      ]
+    },
+    {
+      "questId": "MQ-04",
+      "title": "First Harvest — Panen Pertama & Kembali ke Rowan",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Petak Kebun Pemain → Alun-alun Desa   |   Trigger: Pemain memanen tanaman pertama lalu melapor ke Rowan",
+      "npcIds": [
+        "lily",
+        "elder-rowan"
+      ],
+      "script": [
+        "Lily [Bertepuk tangan]: “Wah, berhasil! Hasil panen pertamamu terlihat segar sekali!”",
+        "Pemain [Tersenyum bangga]: “Ternyata menyenangkan sekali melihatnya tumbuh.”",
+        "Lily [Agak ragu]: “Boleh aku minta sebagian kecil hasil panenmu nanti untuk membantu keluargaku?”",
+        "Pemain: “Tentu saja, Lily. Tapi aku mau lapor ke Pak Rowan dulu ya.”",
+        "Lily [Tersenyum]: “Siap! Beliau pasti senang sekali mendengarnya.”",
+        "★ MQ-04 Selesai (+150 EXP) | Level Up ke Level 2! Benih baru terbuka di toko desa.",
+        "Elder Rowan [Matanya berbinar]: “Ho-ho! Itu hasil panen dari kebunmu? Luar biasa, Nak!”",
+        "Pemain: “Ini panen pertama saya, Pak Rowan.”",
+        "Elder Rowan: “Dulu, para petani desa bertukar hasil panen di bawah naungan The First Tree.”",
+        "Elder Rowan [Menepuk bahu pemain]: “Teruslah berkebun dan bantu warga sekitar. Tradisi kita mulai hidup lagi!”"
+      ]
+    },
+    {
+      "questId": "MQ-05",
+      "title": "A Neighbor in Need — Pesanan Keluarga Lily",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Dekat Kebun Keluarga Lily   |   Trigger: Pemain kembali menemui Lily setelah melapor ke Rowan",
+      "npcIds": [
+        "lily"
+      ],
+      "script": [
+        "Lily [Menatap kebun keluarganya]: “Dulu kebun keluargaku selalu memasok sayuran ke pasar desa.”",
+        "Pemain: “Kenapa sekarang terlihat sepi, Lily?”",
+        "Lily [Menghela napas]: “Sejak perdagangan antardesa terhenti, hasil kebun kami hanya cukup untuk makan sehari-hari.”",
+        "Lily [Tersenyum penuh harap]: “Boleh aku pesan hasil panen dari kebunmu untuk membantu keluargaku minggu ini?”",
+        "Pemain [Mengangguk]: “Tentu, akan kusiapkan hasil panen terbaik untukmu.”",
+        "★ Objektif MQ-05: Serahkan hasil panen kepada Lily (+100 EXP).",
+        "Lily [Menerima keranjang panen]: “Terima kasih banyak! Keluargaku pasti senang sekali.”",
+        "Lily: “Oh ya, kalau butuh peralatan lebih bagus, coba mampir ke bengkel Bram di dekat alun-alun!”"
+      ]
+    },
+    {
+      "questId": "MQ-06/MQ-07",
+      "title": "Tools of the Trade & A Better Harvest",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Bengkel Blacksmith Bram → Petak Kebun Pemain   |   Trigger: Pemain menemui Bram di depan bengkelnya",
+      "npcIds": [
+        "bram",
+        "the-wanderer"
+      ],
+      "script": [
+        "Bram [Mengelap tangannya]: “Kau petani baru di ujung jalan itu, ya? Aku Bram, pandai besi desa ini.”",
+        "Pemain: “Halo, Bram. Lily menyarankan saya mampir ke bengkelmu.”",
+        "Bram [Melirik peralatan pemain]: “Alat dasarmu itu masih terlalu sederhana. Pekerjaanmu bakal lebih cepat dengan tool buatanku.”",
+        "Pemain: “Berapa harga peralatan barunya?”",
+        "Bram [Tersenyum tipis]: “Aku tahu petani baru belum punya banyak uang. Cukup tukar dengan 30 hasil panenmu saja.”",
+        "Pemain [Bersemangat]: “Barter dengan hasil panen? Kesepakatan yang bagus!”",
+        "★ Objektif MQ-06: Serahkan 30 hasil panen kepada Bram untuk barter tool (+150 EXP).",
+        "Bram [Menyerahkan tool baru]: “Hasil panenmu segar, dan tool ini kujamin kokoh. Coba pakai langsung di kebunmu!”",
+        "Pemain: “Terima kasih, Bram. Akan langsung kucoba!”",
+        "★ Objektif MQ-07: Gunakan tool baru pada petak kebun dan panen tanaman berikutnya (+150 EXP).",
+        "The Wanderer [Muncul santai di dekat pagar kebun]: “Suara cangkul dan aroma tanah segar... Sudah lama desa ini tidak sehidup ini.”",
+        "Pemain [Menoleh heran]: “Maaf, Anda siapa? Sepertinya saya baru melihat Anda di desa.”",
+        "The Wanderer [Tersenyum tenang]: “Hanya seorang pengembara. Dulu, leluhur desa ini menjaga Seal of Fertility sebagai janji merawat tanah dan berbagi panen.”",
+        "The Wanderer: “Teruslah merawat kebunmu, Petani Muda. Kita akan bertemu lagi.”"
+      ]
+    },
+    {
+      "questId": "MQ-08",
+      "title": "The Village Market — Pesanan Mira di Pasar",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Area Pasar Meadow Windmill Village   |   Trigger: Pemain bertemu Mira (Traveling Merchant) di kios pasar",
+      "npcIds": [
+        "mira"
+      ],
+      "script": [
+        "Mira [Merapikan keranjang dagangan]: “Halo! Kau pasti petani baru yang sedang ramai dibicarakan warga!”",
+        "Pemain: “Halo. Kamu pedagang di pasar desa ini?”",
+        "Mira [Mengangguk ceria]: “Aku Mira, pedagang keliling. Akhir-akhir ini lapakku sepi karena stok hasil bumi desa menipis.”",
+        "Mira [Mencondongkan badan]: “Kalau kau mau memasok hasil panen untuk pesananku hari ini, jalur dagang desa bisa hidup lagi!”",
+        "Pemain: “Boleh! Hasil panen apa saja yang kamu butuhkan?”",
+        "Mira: “Apa pun dari kebunmu! Aku juga sudah menyiapkan stok benih baru seiring naiknya levelmu.”",
+        "★ Objektif MQ-08: Serahkan hasil panen untuk pesanan Mira di pasar (+150 EXP).",
+        "Mira [Menyusun sayuran di meja]: “Sempurna! Dengan stok sesegar ini, pembeli dari luar pasti akan kembali berdatangan!”"
+      ]
+    },
+    {
+      "questId": "MQ-09",
+      "title": "Preparing the Harvest Festival — Persiapan Panen Raya",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Alun-alun Meadow Windmill Village   |   Trigger: Pemain menemui Elder Rowan setelah pasar kembali ramai",
+      "npcIds": [
+        "elder-rowan"
+      ],
+      "script": [
+        "Elder Rowan [Tersenyum cerah di dekat windmill]: “Mira bercerita padaku bahwa lapaknya kembali ramai berkat hasil kebunmu.”",
+        "Pemain: “Semua warga juga ikut membantu meramaikan pasar, Pak.”",
+        "Elder Rowan [Mengangguk bangga]: “Karena itu, sudah saatnya kita menggelar kembali Harvest Festival—tradisi panen raya desa kita!”",
+        "Pemain [Antusias]: “Wah, festival panen! Apa yang harus saya siapkan?”",
+        "Elder Rowan: “Kumpulkan dan serahkan hasil panen terbaikmu untuk persembahan syukur festival kita.”",
+        "★ Objektif MQ-09: Serahkan hasil panen kepada Elder Rowan untuk keperluan festival (+150 EXP).",
+        "Elder Rowan [Menerima persembahan panen]: “Semua kebutuhan festival sudah lengkap! Mari kita rayakan bersama seluruh warga.”"
+      ]
+    },
+    {
+      "questId": "MQ-10",
+      "title": "The First Ancient Seal — Harvest Festival & Seal of Fertility",
+      "village": "meadow-windmill",
+      "locationAndTrigger": "Lokasi: Alun-alun Meadow Windmill Village (Harvest Festival)   |   Trigger: Pesanan festival selesai dan pemain mencapai Level 10",
+      "npcIds": [
+        "elder-rowan",
+        "lily",
+        "bram",
+        "mira"
+      ],
+      "script": [
+        "Elder Rowan [Berbicara di hadapan warga desa]: “Hari ini kita merayakan kembali Harvest Festival Meadow Windmill!”",
+        "Elder Rowan [Menoleh ke arah pemain]: “Semua ini terwujud berkat petani baru kita yang merawat kebunnya dan berbagi hasil dengan warga.”",
+        "Lily [Bersorak dari kerumunan]: “Hidup petani baru kita!”",
+        "Bram [Mengangguk hormat]: “Kerja bagus. Tanah desa ini beruntung memilikimu.”",
+        "Elder Rowan [Menyerahkan segel kuno & sepucuk surat]: “Terimalah Seal of Fertility ini sebagai simbol kesuburan tanah dan kepercayaan warga desa.”",
+        "Pemain [Menerima segel dengan takzim]: “Terima kasih banyak, Pak Rowan. Saya akan menjaganya dengan baik.”",
+        "★ Item Kunci Diterima: Seal of Fertility & Surat Pengantar untuk Amara (+150 EXP)",
+        "Mira [Mendekati pemain sambil tersenyum]: “Selamat! Oh ya, jalur menuju Hidden Oasis di gurun selatan sudah terbuka sekarang.”",
+        "Elder Rowan: “Bawalah surat pengantarku untuk Amara di sana. Semoga hasil bumi kembali mempertemukan desa-desa Greenvale!”",
+        "Pemain [Tersenyum mantap]: “Baik, Pak Rowan! Saya akan berangkat ke Hidden Oasis.”"
+      ]
+    }
+  ]
+}

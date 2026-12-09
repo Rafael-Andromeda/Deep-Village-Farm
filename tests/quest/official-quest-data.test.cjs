@@ -8,7 +8,7 @@ const npcs = JSON.parse(fs.readFileSync(path.join(root, 'src/data/villages/meado
 
 test('official Meadow Windmill MQ-01..MQ-10 have source-backed IDs, titles, EXP, and NPC references', () => {
   assert.deepEqual(quests.map(q => q.id), Array.from({length:10}, (_,i)=>`MQ-${String(i+1).padStart(2,'0')}`));
-  assert.deepEqual(quests.map(q => q.expReward), [100,100,100,150,100,150,150,150,150,150]);
+  assert.deepEqual(quests.map(q => q.expReward), [100,undefined,undefined,150,100,150,150,150,150,150]);
   const npcIds = new Set(npcs.map(n=>n.id));
   for (const quest of quests) {
     assert.equal(quest.questType, 'main');
@@ -22,5 +22,5 @@ test('official Meadow Windmill MQ-01..MQ-10 have source-backed IDs, titles, EXP,
     }
   }
   assert.equal(quests.find(q=>q.id==='MQ-06').objectives[0].requiredCount,30);
-  assert.equal(quests.find(q=>q.id==='MQ-10').unlocksVillage,'hidden-oasis');
+  assert.equal(quests.find(q=>q.id==='MQ-10').unlocksVillage,undefined);
 });

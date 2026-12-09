@@ -1,43 +1,167 @@
 [
   {
-    "id": "MQ-01", "questType": "main", "village": "meadow-windmill", "npcId": "elder-rowan",
-    "title": "A New Beginning", "objectives": [{"type":"TALK_TO_NPC","targetId":"elder-rowan","requiredCount":1,"currentCount":0}], "expReward": 100
+    "id": "MQ-01",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "elder-rowan",
+    "title": "A New Beginning",
+    "objectives": [
+      {
+        "type": "TALK_TO_NPC",
+        "targetId": "elder-rowan",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 100
   },
   {
-    "id": "MQ-02", "questType": "main", "village": "meadow-windmill", "npcId": "lily",
-    "title": "The Forgotten Farm", "objectives": [{"type":"TILL_SOIL","requiredCount":1,"currentCount":0}], "expReward": 100
+    "id": "MQ-02",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "lily",
+    "title": "The Forgotten Farm",
+    "objectives": [
+      {
+        "type": "TILL_SOIL",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ]
   },
   {
-    "id": "MQ-03", "questType": "main", "village": "meadow-windmill", "npcId": "lily",
-    "title": "Seeds of Hope", "objectives": [{"type":"PLANT_CROP","requiredCount":1,"currentCount":0},{"type":"WATER_CROP","requiredCount":1,"currentCount":0}], "expReward": 100
+    "id": "MQ-03",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "lily",
+    "title": "Seeds of Hope",
+    "objectives": [
+      {
+        "type": "PLANT_CROP",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "type": "WATER_CROP",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ]
   },
   {
-    "id": "MQ-04", "questType": "main", "village": "meadow-windmill", "npcId": "elder-rowan",
-    "title": "First Harvest", "objectives": [{"type":"HARVEST_CROP","requiredCount":1,"currentCount":0},{"type":"TALK_TO_NPC","targetId":"elder-rowan","requiredCount":1,"currentCount":0}], "expReward": 150
+    "id": "MQ-04",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "elder-rowan",
+    "title": "First Harvest",
+    "objectives": [
+      {
+        "type": "HARVEST_CROP",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "type": "TALK_TO_NPC",
+        "targetId": "elder-rowan",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 150
   },
   {
-    "id": "MQ-05", "questType": "main", "village": "meadow-windmill", "npcId": "lily",
-    "title": "A Neighbor in Need", "objectives": [{"type":"DELIVER_ITEM","targetId":"lily","requiredCount":1,"currentCount":0}], "expReward": 100
+    "id": "MQ-05",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "lily",
+    "title": "A Neighbor in Need",
+    "objectives": [
+      {
+        "type": "DELIVER_ITEM",
+        "targetId": "lily",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 100
   },
   {
-    "id": "MQ-06", "questType": "main", "village": "meadow-windmill", "npcId": "bram",
-    "title": "Tools of the Trade", "objectives": [{"type":"DELIVER_ITEM","targetId":"bram","requiredCount":30,"currentCount":0}], "expReward": 150
+    "id": "MQ-06",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "bram",
+    "title": "Tools of the Trade",
+    "objectives": [
+      {
+        "type": "DELIVER_ITEM",
+        "targetId": "bram",
+        "requiredCount": 30,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 150
   },
   {
-    "id": "MQ-07", "questType": "main", "village": "meadow-windmill", "npcId": "bram",
-    "title": "A Better Harvest", "objectives": [{"type":"HARVEST_CROP","requiredCount":1,"currentCount":0}], "expReward": 150
+    "id": "MQ-07",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "bram",
+    "title": "A Better Harvest",
+    "objectives": [
+      {
+        "type": "HARVEST_CROP",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 150
   },
   {
-    "id": "MQ-08", "questType": "main", "village": "meadow-windmill", "npcId": "mira",
-    "title": "The Village Market", "objectives": [{"type":"DELIVER_ITEM","targetId":"mira","requiredCount":1,"currentCount":0}], "expReward": 150
+    "id": "MQ-08",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "mira",
+    "title": "The Village Market",
+    "objectives": [
+      {
+        "type": "DELIVER_ITEM",
+        "targetId": "mira",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 150
   },
   {
-    "id": "MQ-09", "questType": "main", "village": "meadow-windmill", "npcId": "elder-rowan",
-    "title": "Preparing the Harvest Festival", "objectives": [{"type":"DELIVER_ITEM","targetId":"elder-rowan","requiredCount":1,"currentCount":0}], "expReward": 150
+    "id": "MQ-09",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "elder-rowan",
+    "title": "Preparing the Harvest Festival",
+    "objectives": [
+      {
+        "type": "DELIVER_ITEM",
+        "targetId": "elder-rowan",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 150
   },
   {
-    "id": "MQ-10", "questType": "main", "village": "meadow-windmill", "npcId": "elder-rowan",
-    "title": "The First Ancient Seal", "objectives": [{"type":"TALK_TO_NPC","targetId":"elder-rowan","requiredCount":1,"currentCount":0}], "expReward": 150,
-    "unlocksVillage": "hidden-oasis"
+    "id": "MQ-10",
+    "questType": "main",
+    "village": "meadow-windmill",
+    "npcId": "elder-rowan",
+    "title": "The First Ancient Seal",
+    "objectives": [
+      {
+        "type": "TALK_TO_NPC",
+        "targetId": "elder-rowan",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "expReward": 150
   }
 ]

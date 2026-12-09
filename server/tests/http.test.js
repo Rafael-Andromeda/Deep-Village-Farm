@@ -31,6 +31,12 @@ test('HTTP auth, persistence, and admin role isolation',async t=>{
   assert.ok(autosaved.minutes>=10,`expected server autosave to advance game time, got ${autosaved.minutes}`);
   autosaveDb.close();
   r=await fetch(`http://127.0.0.1:${port}/admin/players`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,403);
+  r=await fetch(`http://127.0.0.1:${port}/player/dialogue`);assert.equal(r.status,401);
+  r=await fetch(`http://127.0.0.1:${port}/player/dialogue?questId=MQ-01`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);
+  const dialogue=(await r.json()).dialogues;assert.equal(dialogue.length,1);
+  assert.ok(dialogue[0].script.includes('Elder Rowan [Tersenyum hangat]: “Ah, akhirnya kau tiba! Selamat datang di Meadow Windmill Village.”'));
+  assert.ok(dialogue[0].script.includes('Opsi A: “Saya sudah tidak sabar mulai berkebun!”'));
+  r=await fetch(`http://127.0.0.1:${port}/player/dialogue?npcId=amara`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);assert.equal((await r.json()).dialogues.length,0);
   r=await post('/player/quest/start',{questId:'MQ-01'},playerToken);assert.equal(r.status,201);
   r=await post('/player/quest/start',{questId:'MQ-02'},playerToken);assert.equal(r.status,201);
   r=await post('/player/quest/start',{questId:'MQ-03'},playerToken);assert.equal(r.status,409);

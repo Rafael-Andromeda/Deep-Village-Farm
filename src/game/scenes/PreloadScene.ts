@@ -38,6 +38,6 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.scene.start(SCENES.WORLD, { village: "meadow-windmill" });
+    this.scene.start(SCENES.MAIN_MENU);
   }
 }
