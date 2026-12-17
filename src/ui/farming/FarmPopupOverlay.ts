@@ -1,7 +1,9 @@
 import { MEADOW_FARM_PLOTS } from "@/data/villages/meadow-windmill/meadow-world-layout";
+import { getActiveQuestClue } from "@/features/quest/QuestClues";
 import { TOOLS } from "@/game/config/constants";
 import { ApiClient, ApiError, type CropCatalogEntry, type ServerFarmPlot } from "@/services/ApiClient";
 import { GameSessionStore, makeEventId } from "@/services/GameSessionStore";
+import { QuestObjectiveType } from "@/types/quest.types";
 
 function cropSpriteBadge(frameIndex: number, sizePx = 28): HTMLDivElement {
   const el = document.createElement("div");
@@ -118,8 +120,17 @@ export class FarmPopupOverlay {
     }
   }
 
+  private hasActiveTillQuest(): boolean {
+    return GameSessionStore.questProgress.some(
+      (q) =>
+        q.status === "in_progress" &&
+        q.objectives.some((o) => o.type === QuestObjectiveType.TILL_SOIL && o.currentCount < o.requiredCount),
+    );
+  }
+
   private async handlePlotClick(plotId: string, state?: ServerFarmPlot): Promise<void> {
-    if (!state || !state.tilled) {
+    const canRetillForQuest = Boolean(state?.tilled && state.status === "empty" && this.hasActiveTillQuest() && GameSessionStore.selectedTool === TOOLS.HOE);
+    if (!state || !state.tilled || canRetillForQuest) {
       await this.runPlotAction(`Mencangkul ${plotId}`, async () => {
         const res = await ApiClient.tillSoil(plotId, makeEventId("till"));
         await GameSessionStore.refreshFromServer();
@@ -193,6 +204,13 @@ export class FarmPopupOverlay {
       }
       return state?.status === "ready_to_harvest";
     });
+    if (mode === "till" && targets.length === 0 && this.hasActiveTillQuest()) {
+      const emptyTilled = MEADOW_FARM_PLOTS.find((spec) => {
+        const st = plotMap.get(spec.plotId);
+        return st?.tilled && st.status === "empty";
+      });
+      if (emptyTilled) targets.push(emptyTilled);
+    }
     if (targets.length === 0) {
       this.statusMessage = "Tidak ada petak yang cocok untuk aksi massal tersebut.";
       this.statusIsError = false;
@@ -203,22 +221,30 @@ export class FarmPopupOverlay {
     this.loading = true;
     this.statusIsError = false;
     let done = 0;
+    let totalExp = 0;
     try {
       for (const spec of targets) {
         if (mode === "till") {
-          await ApiClient.tillSoil(spec.plotId, makeEventId("till"));
+          const res = await ApiClient.tillSoil(spec.plotId, makeEventId("till"));
+          totalExp += res.expAwarded;
         } else if (mode === "plant") {
-          await ApiClient.plantCrop(spec.plotId, GameSessionStore.selectedSeedId, makeEventId("plant"));
+          const res = await ApiClient.plantCrop(spec.plotId, GameSessionStore.selectedSeedId, makeEventId("plant"));
+          totalExp += res.expAwarded;
         } else if (mode === "water") {
-          await ApiClient.waterCrop(spec.plotId, makeEventId("water"));
+          const res = await ApiClient.waterCrop(spec.plotId, makeEventId("water"));
+          totalExp += res.expAwarded;
         } else {
-          await ApiClient.harvestCrop(spec.plotId, makeEventId("harvest"));
+          const res = await ApiClient.harvestCrop(spec.plotId, makeEventId("harvest"));
+          totalExp += res.expAwarded;
         }
         done += 1;
       }
       await GameSessionStore.refreshFromServer();
       this.onPlotsChanged();
-      this.statusMessage = `Berhasil memproses ${done} petak (${mode}).`;
+      const expSuffix = totalExp > 0 ? ` (+${totalExp} EXP)` : "";
+      this.statusMessage = mode === "harvest"
+        ? `Berhasil memanen ${done} petak${expSuffix}!`
+        : `Berhasil memproses ${done} petak (${mode})${expSuffix}.`;
       GameSessionStore.notify(this.statusMessage, "success");
     } catch (err) {
       await GameSessionStore.refreshFromServer().catch(() => {});
@@ -325,6 +351,23 @@ export class FarmPopupOverlay {
       toolBar.appendChild(btn);
     }
     panel.appendChild(toolBar);
+
+    const activeQuest = GameSessionStore.questProgress.find((q) => q.status === "in_progress");
+    if (activeQuest) {
+      const clueBox = document.createElement("div");
+      clueBox.dataset.testid = "farm-quest-clue";
+      clueBox.textContent = `Quest ${activeQuest.questId}: ${getActiveQuestClue(activeQuest)}`;
+      Object.assign(clueBox.style, {
+        padding: "7px 10px",
+        borderRadius: "6px",
+        marginBottom: "10px",
+        fontSize: "11px",
+        background: "rgba(62, 86, 40, 0.45)",
+        border: "1px solid #9dc177",
+        color: "#f6e7a7",
+      });
+      panel.appendChild(clueBox);
+    }
 
     // Seed selector + CBT restock row
     const invMap = new Map((GameSessionStore.playerState?.inventory ?? []).map((i) => [i.itemId, i.quantity]));
@@ -536,8 +579,12 @@ export class FarmPopupOverlay {
       actionBtn.type = "button";
       actionBtn.dataset.testid = `farm-plot-btn-${spec.plotId}`;
       actionBtn.disabled = this.loading;
+      const showRetill = tilled && status === "empty" && this.hasActiveTillQuest() && GameSessionStore.selectedTool === TOOLS.HOE;
       if (!tilled) {
         actionBtn.textContent = "Cangkul";
+        actionBtn.style.background = "#4f7d3e";
+      } else if (showRetill) {
+        actionBtn.textContent = "Cangkul (MQ-02)";
         actionBtn.style.background = "#4f7d3e";
       } else if (status === "ready_to_harvest") {
         actionBtn.textContent = "Panen";

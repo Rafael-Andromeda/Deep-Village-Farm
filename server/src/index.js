@@ -153,7 +153,7 @@ const server=createServer(async(req,res)=>{
       // inventory, EXP, quest, crop, or unlock state. Empty bodies remain valid.
       const b=await body(req);
       let currentVillage;
-      if(Object.hasOwn(b,'currentVillage')){if(typeof b.currentVillage!=='string'||!VALID_VILLAGES.has(b.currentVillage))return respond(400,{error:'Invalid currentVillage'});currentVillage=b.currentVillage;}
+      if(Object.hasOwn(b,'currentVillage')){if(typeof b.currentVillage!=='string'||!VALID_VILLAGES.has(b.currentVillage))return respond(400,{error:'Invalid currentVillage'});if(b.currentVillage==='hidden-oasis'&&repo.loadState(user.id).progress.level<10)return respond(409,{error:'Hidden Oasis requires player level 10'});currentVillage=b.currentVillage;}
       if(Object.hasOwn(b,'posX')||Object.hasOwn(b,'posY')){
         if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return respond(400,{error:'posX and posY must both be finite numbers'});
         repo.savePosition(user.id,{posX:b.posX,posY:b.posY,currentVillage,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});
@@ -244,7 +244,17 @@ const server=createServer(async(req,res)=>{
       if(!validString(b.questId,100))return respond(400,{error:'questId required'});
       const quest=questDefinitions.find(q=>q.id===b.questId);if(!quest)return respond(404,{error:'Quest definition not found'});
       if(!npcIds.has(quest.npcId)&&quest.npcId!==null)return respond(409,{error:'Quest references an unknown NPC'});
-      if(quest.id==='MQ-10'&&repo.loadState(user.id).progress.level<10)return respond(409,{error:'MQ-10 requires player level 10'});
+      const stateSnapshot=repo.loadState(user.id);
+      const activeQuest=stateSnapshot.quests.find(q=>q.status==='in_progress'&&q.questId!==quest.id);
+      if(activeQuest)return respond(409,{error:`Selesaikan quest aktif "${activeQuest.questId}" terlebih dahulu sebelum mengambil quest lain.`});
+      const mqMatch=/^MQ-(\d+)$/.exec(quest.id);
+      if(mqMatch&&Number(mqMatch[1])>1){
+        const prevId=`MQ-${String(Number(mqMatch[1])-1).padStart(2,'0')}`;
+        if(stateSnapshot.quests.find(q=>q.questId===prevId)?.status!=='completed'){
+          return respond(409,{error:`Harus menyelesaikan ${prevId} terlebih dahulu sebelum mengambil ${quest.id}.`});
+        }
+      }
+      if(quest.id==='MQ-10'&&stateSnapshot.progress.level<10)return respond(409,{error:'MQ-10 requires player level 10'});
       const result=repo.startQuest(user.id,quest,{seeds});
       if(!result.started)return respond(409,{error:result.reason});
       return respond(result.alreadyStarted?200:201,{ok:true,questId:quest.id,alreadyStarted:result.alreadyStarted});
@@ -255,7 +265,7 @@ const server=createServer(async(req,res)=>{
     if(method==='POST'&&path==='/player/save'){
       const user=requireAuth(req,res);if(!user)return;const b=await body(req);
       let currentVillage;
-      if(Object.hasOwn(b,'currentVillage')){if(typeof b.currentVillage!=='string'||!VALID_VILLAGES.has(b.currentVillage))return respond(400,{error:'Invalid currentVillage'});currentVillage=b.currentVillage;}
+      if(Object.hasOwn(b,'currentVillage')){if(typeof b.currentVillage!=='string'||!VALID_VILLAGES.has(b.currentVillage))return respond(400,{error:'Invalid currentVillage'});if(b.currentVillage==='hidden-oasis'&&repo.loadState(user.id).progress.level<10)return respond(409,{error:'Hidden Oasis requires player level 10'});currentVillage=b.currentVillage;}
       if(!Number.isFinite(b.posX)||!Number.isFinite(b.posY))return respond(400,{error:'posX and posY must be finite numbers'});
       repo.savePosition(user.id,{posX:b.posX,posY:b.posY,currentVillage,gameMinutesPerRealSecond:GAME_MINUTES_PER_REAL_SECOND});return respond(200,{ok:true,savedAt:Date.now()});
     }

@@ -1,5 +1,7 @@
 import Phaser from "phaser";
 import { SCENES, TOOLS, VILLAGES } from "@/game/config/constants";
+import { formatObjectiveLabel, getActiveQuestClue, getStartQuestClue } from "@/features/quest/QuestClues";
+import { canAccessVillage, getVillageRequiredLevel } from "@/features/village/VillageUnlock";
 import { GameSessionStore } from "@/services/GameSessionStore";
 
 type UiSceneData = { village?: string };
@@ -17,7 +19,7 @@ export default class UIScene extends Phaser.Scene {
   private areaLabel?: Phaser.GameObjects.Text;
   private meadowButton?: Phaser.GameObjects.Text;
   private oasisButton?: Phaser.GameObjects.Text;
-  private activeVillage = VILLAGES.MEADOW_WINDMILL;
+  private activeVillage: (typeof VILLAGES)[keyof typeof VILLAGES] = VILLAGES.MEADOW_WINDMILL;
   private hudRoot?: HTMLDivElement;
   private unsubscribeStore?: () => void;
 
@@ -26,9 +28,9 @@ export default class UIScene extends Phaser.Scene {
   }
 
   create(data: UiSceneData = {}): void {
-    this.activeVillage = (data.village === VILLAGES.HIDDEN_OASIS
+    this.activeVillage = data.village === VILLAGES.HIDDEN_OASIS
       ? VILLAGES.HIDDEN_OASIS
-      : VILLAGES.MEADOW_WINDMILL) as typeof VILLAGES.MEADOW_WINDMILL;
+      : VILLAGES.MEADOW_WINDMILL;
 
     this.areaLabel = this.add.text(14, 14, this.getAreaName(this.activeVillage), {
       fontFamily: "monospace",
@@ -95,13 +97,23 @@ export default class UIScene extends Phaser.Scene {
   }
 
   private handleAreaChanged(village: string): void {
-    this.activeVillage = (village === VILLAGES.HIDDEN_OASIS
+    this.activeVillage = village === VILLAGES.HIDDEN_OASIS
       ? VILLAGES.HIDDEN_OASIS
-      : VILLAGES.MEADOW_WINDMILL) as typeof VILLAGES.MEADOW_WINDMILL;
+      : VILLAGES.MEADOW_WINDMILL;
     this.areaLabel?.setText(this.getAreaName(village));
-    this.meadowButton?.setAlpha(village === VILLAGES.MEADOW_WINDMILL ? 1 : 0.65);
-    this.oasisButton?.setAlpha(village === VILLAGES.HIDDEN_OASIS ? 1 : 0.65);
+    this.syncVillageButtons();
     this.renderHud();
+  }
+
+  private syncVillageButtons(): void {
+    const level = GameSessionStore.playerState?.progress.level ?? 1;
+    const oasisUnlocked = canAccessVillage(VILLAGES.HIDDEN_OASIS, level);
+    const reqLevel = getVillageRequiredLevel(VILLAGES.HIDDEN_OASIS);
+    this.meadowButton?.setAlpha(this.activeVillage === VILLAGES.MEADOW_WINDMILL ? 1 : 0.65);
+    if (this.oasisButton) {
+      this.oasisButton.setText(oasisUnlocked ? "Oasis [O]" : `Oasis [Lv.${reqLevel}]`);
+      this.oasisButton.setAlpha(!oasisUnlocked ? 0.45 : this.activeVillage === VILLAGES.HIDDEN_OASIS ? 1 : 0.65);
+    }
   }
 
   private getAreaName(village?: string): string {
@@ -109,6 +121,7 @@ export default class UIScene extends Phaser.Scene {
   }
 
   private renderHud(): void {
+    this.syncVillageButtons();
     if (!this.hudRoot) return;
     this.hudRoot.innerHTML = "";
     const session = GameSessionStore.session;
@@ -122,7 +135,7 @@ export default class UIScene extends Phaser.Scene {
       position: "fixed",
       top: "12px",
       right: "12px",
-      width: "min(290px, 44vw)",
+      width: "min(320px, 46vw)",
       background: "rgba(17, 29, 21, 0.90)",
       border: "1px solid #759d5e",
       borderRadius: "8px",
@@ -176,12 +189,18 @@ export default class UIScene extends Phaser.Scene {
     const completedCount = GameSessionStore.questProgress.filter((q) => q.status === "completed").length;
     if (inProgress.length > 0) {
       const lines = inProgress.slice(0, 2).map((q) => {
-        const obj = q.objectives.map((o) => `${o.type} ${o.currentCount}/${o.requiredCount}`).join(", ");
-        return `<div>• ${q.questId}: ${obj}</div>`;
+        const obj = q.objectives.map((o) => `${formatObjectiveLabel(o.type)} ${o.currentCount}/${o.requiredCount}`).join(", ");
+        const clue = getActiveQuestClue(q);
+        return `<div>• <strong>${q.questId}</strong>: ${obj}</div><div style="color:#f5df96;margin-top:2px;">Clue: ${clue}</div>`;
       }).join("");
       questBox.innerHTML = `<div style="color:#d6e9b6;">Quest Aktif (${completedCount}/${GameSessionStore.questDefinitions.length} selesai):</div>${lines}`;
     } else {
-      questBox.innerHTML = `<div style="color:#d6e9b6;">Quest: ${completedCount}/${GameSessionStore.questDefinitions.length} selesai</div>`;
+      const doneSet = new Set(GameSessionStore.questProgress.filter((q) => q.status === "completed").map((q) => q.questId));
+      const nextDef = GameSessionStore.questDefinitions.find((d) => !doneSet.has(d.id));
+      const nextHint = nextDef
+        ? `<div style="color:#f0dca0;">Berikutnya: <strong>${nextDef.id}</strong> (${nextDef.title})</div><div style="color:#d8ebb9;margin-top:2px;">Clue: ${getStartQuestClue(nextDef)}</div>`
+        : `<div style="color:#b8f0a4;">Semua quest Meadow Windmill selesai!</div>`;
+      questBox.innerHTML = `<div style="color:#d6e9b6;">Quest: ${completedCount}/${GameSessionStore.questDefinitions.length} selesai</div>${nextHint}`;
     }
     topRight.appendChild(questBox);
 
@@ -200,7 +219,7 @@ export default class UIScene extends Phaser.Scene {
       const farmBtn = document.createElement("button");
       farmBtn.type = "button";
       farmBtn.dataset.testid = "hud-farm-btn";
-      farmBtn.textContent = "Area Ladang (10 Petak) [F]";
+      farmBtn.textContent = "Kebun (10 Petak) [F]";
       Object.assign(farmBtn.style, {
         marginTop: "8px",
         width: "100%",

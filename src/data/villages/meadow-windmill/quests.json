@@ -46,6 +46,17 @@
         "type": "WATER_CROP",
         "requiredCount": 1,
         "currentCount": 0
+      },
+      {
+        "type": "HARVEST_CROP",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "type": "DELIVER_ITEM",
+        "targetId": "lily",
+        "requiredCount": 1,
+        "currentCount": 0
       }
     ],
     "expReward": 100
@@ -63,7 +74,7 @@
         "currentCount": 0
       },
       {
-        "type": "TALK_TO_NPC",
+        "type": "DELIVER_ITEM",
         "targetId": "elder-rowan",
         "requiredCount": 1,
         "currentCount": 0
@@ -112,6 +123,12 @@
     "objectives": [
       {
         "type": "HARVEST_CROP",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "type": "DELIVER_ITEM",
+        "targetId": "bram",
         "requiredCount": 1,
         "currentCount": 0
       }

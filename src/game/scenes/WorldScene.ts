@@ -2,19 +2,18 @@ import Phaser from "phaser";
 import meadowMapRaw from "../../../public/assets/maps/meadow-windmill/map.tmj?raw";
 import oasisMapRaw from "../../../public/assets/maps/hidden-oasis/map.tmj?raw";
 import {
-  MEADOW_BUILDING_COLLIDERS,
   MEADOW_DEFAULT_SPAWN,
-  MEADOW_FARM_PLOTS,
-  MEADOW_FARM_ZONE,
+  MEADOW_FARM_ENTRANCE_ZONES,
   MEADOW_NPC_PLACEMENTS_PROVISIONAL,
   type ProvisionalNpcPlacement,
 } from "@/data/villages/meadow-windmill/meadow-world-layout";
 import type { TiledMapData } from "@/types/tiled-map";
 import { DEPTH, SCENES, TOOLS, VILLAGES } from "@/game/config/constants";
+import { canAccessVillage, getVillageRequiredLevel } from "@/features/village/VillageUnlock";
 import Player from "@/game/entities/player/Player";
 import PlayerController from "@/game/entities/player/PlayerController";
-import { ApiClient, ApiError } from "@/services/ApiClient";
-import { GameSessionStore, makeEventId } from "@/services/GameSessionStore";
+import { ApiClient } from "@/services/ApiClient";
+import { GameSessionStore } from "@/services/GameSessionStore";
 import { DialogueOverlay } from "@/ui/dialogue/DialogueOverlay";
 import { FarmPopupOverlay } from "@/ui/farming/FarmPopupOverlay";
 import { AdminOverlay } from "@/ui/menus/AdminOverlay";
@@ -32,14 +31,6 @@ interface SpawnedNpc {
   prompt: Phaser.GameObjects.Text;
 }
 
-interface PlotVisual {
-  plotId: string;
-  rect: Phaser.GameObjects.Rectangle;
-  soil: Phaser.GameObjects.Rectangle;
-  cropSprite: Phaser.GameObjects.Sprite;
-  badge: Phaser.GameObjects.Text;
-}
-
 export default class WorldScene extends Phaser.Scene {
   private player?: Player;
   private playerController?: PlayerController;
@@ -47,9 +38,7 @@ export default class WorldScene extends Phaser.Scene {
   private mapKeys?: Record<string, Phaser.Input.Keyboard.Key>;
   private activeVillage: VillageKey = VILLAGES.MEADOW_WINDMILL;
   private mapLayers: Phaser.Tilemaps.TilemapLayer[] = [];
-  private buildingGroup?: Phaser.Physics.Arcade.StaticGroup;
   private npcs: SpawnedNpc[] = [];
-  private plotVisuals: PlotVisual[] = [];
   private dialogueOverlay?: DialogueOverlay;
   private farmOverlay?: FarmPopupOverlay;
   private adminOverlay?: AdminOverlay;
@@ -58,7 +47,6 @@ export default class WorldScene extends Phaser.Scene {
   private autosaveTimer?: Phaser.Time.TimerEvent;
   private growthPollTimer?: Phaser.Time.TimerEvent;
   private lastSavedPos = { x: 0, y: 0, village: "" };
-  private unsubscribeStore?: () => void;
   private isLoggingOut = false;
 
   constructor() {
@@ -70,7 +58,6 @@ export default class WorldScene extends Phaser.Scene {
     this.wasInsideFarmZone = false;
     this.farmZoneDismissed = false;
     this.npcs = [];
-    this.plotVisuals = [];
 
     if (!GameSessionStore.session || !GameSessionStore.playerState) {
       void GameSessionStore.initLocalSession().then(() => {
@@ -79,8 +66,12 @@ export default class WorldScene extends Phaser.Scene {
       return;
     }
 
-    this.activeVillage = data.village === VILLAGES.HIDDEN_OASIS
+    const requestedVillage = data.village === VILLAGES.HIDDEN_OASIS
       ? VILLAGES.HIDDEN_OASIS
+      : VILLAGES.MEADOW_WINDMILL;
+    const playerLevel = GameSessionStore.playerState.progress.level;
+    this.activeVillage = canAccessVillage(requestedVillage, playerLevel)
+      ? requestedVillage
       : VILLAGES.MEADOW_WINDMILL;
 
     const isOasis = this.activeVillage === VILLAGES.HIDDEN_OASIS;
@@ -112,7 +103,16 @@ export default class WorldScene extends Phaser.Scene {
       }
       layer.setDepth(index);
       layer.setVisible(layerData.visible !== false);
-      if (layerData.visible !== false) {
+      if (!isOasis) {
+        // Meadow Windmill collision is strictly on the building layer ("HOUSE") only.
+        if (layerData.name === "HOUSE" && layerData.visible !== false) {
+          layer.setCollisionByExclusion([-1]);
+          // Disable collision on the two plaza entrance lamp posts so players can pass Elder Rowan.
+          layer.getTileAt(38, 27)?.setCollision(false);
+          layer.getTileAt(41, 27)?.setCollision(false);
+          this.mapLayers.push(layer);
+        }
+      } else if (layerData.visible !== false) {
         layer.setCollisionByProperty({ collides: true });
         this.mapLayers.push(layer);
       }
@@ -128,10 +128,11 @@ export default class WorldScene extends Phaser.Scene {
     const startY = saved && saved.y > 0 && saved.y < map.heightInPixels ? saved.y : defaultY;
 
     this.player = new Player(this, startX, startY);
-    this.mapLayers.forEach((layer) => this.physics.add.collider(this.player!, layer));
     this.lastSavedPos = { x: startX, y: startY, village: this.activeVillage };
 
-    if (!isOasis) {
+    if (isOasis) {
+      this.mapLayers.forEach((layer) => this.physics.add.collider(this.player!, layer));
+    } else {
       this.createMeadowCollisions();
       this.createMeadowFarmPlots();
       this.createMeadowNpcs();
@@ -154,9 +155,8 @@ export default class WorldScene extends Phaser.Scene {
 
     const parent = this.game.canvas.parentElement ?? document.body;
     this.dialogueOverlay = new DialogueOverlay(parent);
-    this.farmOverlay = new FarmPopupOverlay(parent, () => this.refreshFarmPlotVisuals());
+    this.farmOverlay = new FarmPopupOverlay(parent, () => { });
     this.adminOverlay = new AdminOverlay(parent);
-    this.unsubscribeStore = GameSessionStore.subscribe(() => this.refreshFarmPlotVisuals());
 
     ApiClient.setUnauthorizedHandler(() => {
       if (this.isLoggingOut) return;
@@ -194,7 +194,7 @@ export default class WorldScene extends Phaser.Scene {
         if (this.activeVillage !== VILLAGES.MEADOW_WINDMILL) return;
         const hasGrowing = (GameSessionStore.playerState?.farmPlots ?? []).some((p) => p.status === "growing");
         if (hasGrowing) {
-          void GameSessionStore.refreshFromServer().catch(() => {});
+          void GameSessionStore.refreshFromServer().catch(() => { });
         }
       },
     });
@@ -210,18 +210,13 @@ export default class WorldScene extends Phaser.Scene {
       this.autosaveTimer = undefined;
       this.growthPollTimer?.remove(false);
       this.growthPollTimer = undefined;
-      this.unsubscribeStore?.();
-      this.unsubscribeStore = undefined;
       this.dialogueOverlay?.destroy();
       this.dialogueOverlay = undefined;
       this.farmOverlay?.destroy();
       this.farmOverlay = undefined;
       this.adminOverlay?.destroy();
       this.adminOverlay = undefined;
-      this.buildingGroup?.clear(true, true);
-      this.buildingGroup = undefined;
       this.npcs = [];
-      this.plotVisuals = [];
       this.mapLayers = [];
       this.playerController = undefined;
       this.player = undefined;
@@ -232,90 +227,13 @@ export default class WorldScene extends Phaser.Scene {
 
   private createMeadowCollisions(): void {
     if (!this.player) return;
-    this.buildingGroup = this.physics.add.staticGroup();
-    for (const box of MEADOW_BUILDING_COLLIDERS) {
-      const px = box.tileX * 16 + (box.tileWidth * 16) / 2;
-      const py = box.tileY * 16 + (box.tileHeight * 16) / 2;
-      const colliderZone = this.add.rectangle(px, py, box.tileWidth * 16, box.tileHeight * 16, 0x000000, 0);
-      this.physics.add.existing(colliderZone, true);
-      this.buildingGroup.add(colliderZone);
-    }
-    this.physics.add.collider(this.player, this.buildingGroup);
+    // Collide exclusively with the Tiled "HOUSE" building layer.
+    this.mapLayers.forEach((layer) => this.physics.add.collider(this.player!, layer));
   }
 
   private createMeadowFarmPlots(): void {
-    // Visual farm enclosure border around the 10 Meadow plots.
-    const zoneBg = this.add.rectangle(
-      MEADOW_FARM_ZONE.x + MEADOW_FARM_ZONE.width / 2,
-      MEADOW_FARM_ZONE.y + MEADOW_FARM_ZONE.height / 2,
-      MEADOW_FARM_ZONE.width,
-      MEADOW_FARM_ZONE.height,
-      0x4f3a20,
-      0.22,
-    ).setDepth(DEPTH.CROPS - 1);
-    zoneBg.setStrokeStyle(2, 0xb88c4a, 0.9);
-
-    this.add.text(
-      MEADOW_FARM_ZONE.x + MEADOW_FARM_ZONE.width / 2,
-      MEADOW_FARM_ZONE.y - 10,
-      "AREA LADANG (10 PETAK)",
-      {
-        fontFamily: "monospace",
-        fontSize: "10px",
-        color: "#f7f3d0",
-        backgroundColor: "#253822cc",
-        padding: { x: 5, y: 2 },
-      },
-    ).setOrigin(0.5).setDepth(DEPTH.OVERLAY);
-
-    for (const spec of MEADOW_FARM_PLOTS) {
-      const rect = this.add.rectangle(spec.x, spec.y, 18, 18, 0x6f5534, 0.88)
-        .setDepth(DEPTH.CROPS)
-        .setStrokeStyle(1, 0x3b2a17, 1)
-        .setInteractive({ useHandCursor: true });
-      const soil = this.add.rectangle(spec.x, spec.y, 14, 14, 0x3f2918, 0)
-        .setDepth(DEPTH.CROPS + 0.1);
-      const cropSprite = this.add.sprite(spec.x, spec.y, "crops-growth", 0)
-        .setDepth(DEPTH.CROPS + 0.2)
-        .setVisible(false);
-      const badge = this.add.text(spec.x + 6, spec.y - 7, "", {
-        fontFamily: "monospace",
-        fontSize: "8px",
-        color: "#f8e88c",
-      }).setOrigin(0.5).setDepth(DEPTH.CROPS + 0.3);
-
-      rect.on("pointerdown", () => {
-        void this.handleWorldPlotInteract(spec.plotId);
-      });
-
-      this.plotVisuals.push({ plotId: spec.plotId, rect, soil, cropSprite, badge });
-    }
-    this.refreshFarmPlotVisuals();
-  }
-
-  private refreshFarmPlotVisuals(): void {
-    if (this.plotVisuals.length === 0) return;
-    const plotMap = new Map((GameSessionStore.playerState?.farmPlots ?? []).map((p) => [p.plotId, p]));
-    const cropMap = new Map(GameSessionStore.catalog.crops.map((c) => [c.id, c]));
-    for (const pv of this.plotVisuals) {
-      const state = plotMap.get(pv.plotId);
-      const tilled = Boolean(state?.tilled);
-      pv.rect.setFillStyle(tilled ? 0x4c301c : 0x775e3c, 0.95);
-      pv.soil.setFillStyle(0x2e1a0d, tilled ? 0.9 : 0);
-
-      const crop = state?.cropId ? cropMap.get(state.cropId) : undefined;
-      if (crop && state && state.status !== "empty") {
-        const baseFrame = crop.spriteBaseFrame ?? 0;
-        const offset = Math.min(Math.max(0, state.currentStage), crop.growthStages - 1);
-        pv.cropSprite.setFrame(baseFrame + offset);
-        pv.cropSprite.setTint(state.status === "withered" ? 0x777777 : 0xffffff);
-        pv.cropSprite.setVisible(true);
-        pv.badge.setText(state.status === "ready_to_harvest" ? "★" : state.status === "withered" ? "!" : "");
-      } else {
-        pv.cropSprite.setVisible(false);
-        pv.badge.setText("");
-      }
-    }
+    // No overlay rectangles or squares are drawn on the map itself;
+    // approaching the East Garden entrance gates triggers the 10-plot popup.
   }
 
   private createMeadowNpcs(): void {
@@ -355,52 +273,6 @@ export default class WorldScene extends Phaser.Scene {
       });
 
       this.npcs.push({ spec, sprite, label, prompt });
-    }
-  }
-
-  private async handleWorldPlotInteract(plotId: string): Promise<void> {
-    const state = GameSessionStore.playerState?.farmPlots.find((p) => p.plotId === plotId);
-    try {
-      if (!state || !state.tilled) {
-        const res = await ApiClient.tillSoil(plotId, makeEventId("till"));
-        await GameSessionStore.refreshFromServer();
-        this.refreshFarmPlotVisuals();
-        const extra = res.completedQuests.map((q) => `${q.questId} (+${q.expReward} EXP)`).join(", ");
-        GameSessionStore.notify(extra ? `Petak dicangkul! Quest selesai: ${extra}` : `${plotId} berhasil dicangkul.`, "success");
-        return;
-      }
-      if (state.status === "ready_to_harvest") {
-        const res = await ApiClient.harvestCrop(plotId, makeEventId("harvest"));
-        await GameSessionStore.refreshFromServer();
-        this.refreshFarmPlotVisuals();
-        GameSessionStore.notify(`Panen ${res.harvestedItemId} x${res.quantity} (+${res.expAwarded} EXP)!`, "success");
-        return;
-      }
-      if (state.status === "withered") {
-        await ApiClient.clearPlot(plotId, makeEventId("clear"));
-        await GameSessionStore.refreshFromServer();
-        this.refreshFarmPlotVisuals();
-        GameSessionStore.notify(`${plotId} dibersihkan.`, "info");
-        return;
-      }
-      if (state.status === "growing") {
-        const res = await ApiClient.waterCrop(plotId, makeEventId("water"));
-        await GameSessionStore.refreshFromServer();
-        this.refreshFarmPlotVisuals();
-        const extra = res.completedQuests.map((q) => `${q.questId} (+${q.expReward} EXP)`).join(", ");
-        GameSessionStore.notify(extra ? `Tanaman disiram! Quest selesai: ${extra}` : `${plotId} disiram.`, "success");
-        return;
-      }
-      if (GameSessionStore.selectedTool === TOOLS.WATER_CAN) {
-        this.farmOverlay?.open();
-        return;
-      }
-      const res = await ApiClient.plantCrop(plotId, GameSessionStore.selectedSeedId, makeEventId("plant"));
-      await GameSessionStore.refreshFromServer();
-      this.refreshFarmPlotVisuals();
-      GameSessionStore.notify(`${res.cropId} ditanam di ${plotId}.`, "success");
-    } catch (err) {
-      GameSessionStore.notify(err instanceof ApiError ? err.message : "Aksi petak gagal.", "error");
     }
   }
 
@@ -456,11 +328,15 @@ export default class WorldScene extends Phaser.Scene {
 
   private updateFarmZoneTrigger(): void {
     if (!this.player || !this.mapKeys) return;
-    const inside =
-      this.player.x >= MEADOW_FARM_ZONE.x &&
-      this.player.x <= MEADOW_FARM_ZONE.x + MEADOW_FARM_ZONE.width &&
-      this.player.y >= MEADOW_FARM_ZONE.y &&
-      this.player.y <= MEADOW_FARM_ZONE.y + MEADOW_FARM_ZONE.height;
+    const px = this.player.x;
+    const py = this.player.y;
+    const inside = MEADOW_FARM_ENTRANCE_ZONES.some(
+      (zone) =>
+        px >= zone.x &&
+        px <= zone.x + zone.width &&
+        py >= zone.y &&
+        py <= zone.y + zone.height,
+    );
 
     if (inside && !this.wasInsideFarmZone) {
       this.farmZoneDismissed = false;
@@ -526,13 +402,22 @@ export default class WorldScene extends Phaser.Scene {
 
   private switchVillage(village: VillageKey): void {
     if (village === this.activeVillage) return;
+    const playerLevel = GameSessionStore.playerState?.progress.level ?? 1;
+    if (!canAccessVillage(village, playerLevel)) {
+      const requiredLevel = getVillageRequiredLevel(village);
+      GameSessionStore.notify(
+        `Hidden Oasis terbuka pada Level ${requiredLevel} (Level kamu saat ini: ${playerLevel}).`,
+        "error",
+      );
+      return;
+    }
     if (this.player) {
       GameSessionStore.recordVillagePosition(this.activeVillage, this.player.x, this.player.y);
     }
     const nextSpawn = GameSessionStore.getSpawnForVillage(village) ??
       (village === VILLAGES.MEADOW_WINDMILL ? MEADOW_DEFAULT_SPAWN : { x: 0, y: 0 });
     if (GameSessionStore.session) {
-      void ApiClient.savePosition(nextSpawn.x, nextSpawn.y, village).catch(() => {});
+      void ApiClient.savePosition(nextSpawn.x, nextSpawn.y, village).catch(() => { });
     }
     this.scene.restart({ village });
   }

@@ -1,15 +1,46 @@
 import { QuestObjectiveType } from "../../types/quest.types";
 import type { CanStartQuestResult, QuestDefinition, QuestObjective, QuestProgress, QuestProgressStatus } from "../../types/quest.types";
 
+export function getPreviousMainQuestId(questId: string): string | null {
+  const match = /^MQ-(\d+)$/.exec(questId);
+  if (!match) return null;
+  const num = Number(match[1]);
+  if (!Number.isInteger(num) || num <= 1) return null;
+  return `MQ-${String(num - 1).padStart(2, "0")}`;
+}
+
 /**
- * NPC quest-slot policy from GAME_LOGIC_SPEC section 5.
- * Main quests lock every other quest from the same NPC. Side quests only
- * lock other side quests from that NPC. Daily quests bypass NPC locking.
+ * NPC quest-slot policy from GAME_LOGIC_SPEC section 5 plus sequential MQ-01..MQ-10 order.
+ * Main quests must be completed in order (MQ-01 -> MQ-02 -> ... -> MQ-10) and
+ * cannot run concurrently with another active main quest.
  */
 export function canStartQuest(
   questDef: Pick<QuestDefinition, "id" | "questType" | "npcId">,
   playerQuestProgress: readonly QuestProgress[],
 ): CanStartQuestResult {
+  if (questDef.questType === "main") {
+    const activeMainGlobal = playerQuestProgress.find(
+      (progress) => progress.status === "in_progress" && progress.questType === "main" && progress.questId !== questDef.id,
+    );
+    if (activeMainGlobal) {
+      return {
+        allowed: false,
+        reason: `Selesaikan quest aktif "${activeMainGlobal.questId}" terlebih dahulu sebelum mengambil quest lain.`,
+      };
+    }
+
+    const prevId = getPreviousMainQuestId(questDef.id);
+    if (prevId) {
+      const prevStatus = playerQuestProgress.find((progress) => progress.questId === prevId)?.status;
+      if (prevStatus !== "completed") {
+        return {
+          allowed: false,
+          reason: `Selesaikan "${prevId}" terlebih dahulu sebelum mengambil "${questDef.id}".`,
+        };
+      }
+    }
+  }
+
   if (questDef.questType === "daily" || !questDef.npcId) return { allowed: true };
 
   const activeForNpc = playerQuestProgress.filter(

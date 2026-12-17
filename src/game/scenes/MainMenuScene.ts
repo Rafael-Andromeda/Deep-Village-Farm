@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { SCENES, VILLAGES } from "@/game/config/constants";
+import { canAccessVillage } from "@/features/village/VillageUnlock";
 import { GameSessionStore } from "@/services/GameSessionStore";
 
 export default class MainMenuScene extends Phaser.Scene {
@@ -97,7 +98,8 @@ export default class MainMenuScene extends Phaser.Scene {
     if (this.started) return;
     this.started = true;
     void GameSessionStore.initLocalSession().then((state) => {
-      const targetVillage = state.progress.currentVillage === VILLAGES.HIDDEN_OASIS
+      const targetVillage = state.progress.currentVillage === VILLAGES.HIDDEN_OASIS &&
+        canAccessVillage(VILLAGES.HIDDEN_OASIS, state.progress.level)
         ? VILLAGES.HIDDEN_OASIS
         : VILLAGES.MEADOW_WINDMILL;
       if (targetVillage === VILLAGES.HIDDEN_OASIS) {

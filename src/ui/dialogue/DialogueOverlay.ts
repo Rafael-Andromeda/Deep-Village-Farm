@@ -1,39 +1,65 @@
+import { formatObjectiveLabel, getActiveQuestClue } from "@/features/quest/QuestClues";
+import { canStartQuest } from "@/features/quest/QuestManager";
 import { ApiClient, ApiError, type DialogueEntry } from "@/services/ApiClient";
 import { GameSessionStore, makeEventId } from "@/services/GameSessionStore";
-import type { QuestDefinition, QuestProgress } from "@/types/quest.types";
+import { QuestObjectiveType, type QuestDefinition, type QuestProgress } from "@/types/quest.types";
 
 interface ParsedChoice {
   optionLine: string;
   replyLines: string[];
 }
 
-interface ParsedDialogueDisplay {
-  introLines: string[];
-  choices: ParsedChoice[];
-  outroLines: string[];
+type DialogueStep =
+  | { kind: "npc"; line: string }
+  | { kind: "player"; line: string }
+  | { kind: "system"; line: string }
+  | { kind: "choice"; choices: ParsedChoice[] };
+
+interface RevealedItem {
+  kind: "npc" | "player" | "system" | "choice-reply";
+  text: string;
 }
 
-function parseDocxScript(script: string[]): ParsedDialogueDisplay {
-  const choiceMarkerIdx = script.findIndex((line) => line.startsWith("Pilihan Dialog Pemain:"));
-  if (choiceMarkerIdx === -1) {
-    return { introLines: script, choices: [], outroLines: [] };
-  }
-
-  const introLines = script.slice(0, choiceMarkerIdx);
-  const choices: ParsedChoice[] = [];
-  let i = choiceMarkerIdx + 1;
-  while (i < script.length && script[i].startsWith("Opsi ")) {
-    const optionLine = script[i];
-    const replyLines: string[] = [];
-    i += 1;
-    while (i < script.length && script[i].startsWith("↳")) {
-      replyLines.push(script[i]);
+function parseScriptToSteps(script: string[]): DialogueStep[] {
+  const steps: DialogueStep[] = [];
+  let i = 0;
+  while (i < script.length) {
+    const line = script[i];
+    if (line.startsWith("Pilihan Dialog Pemain:")) {
+      const choices: ParsedChoice[] = [];
       i += 1;
+      while (i < script.length && script[i].startsWith("Opsi ")) {
+        const optionLine = script[i];
+        const replyLines: string[] = [];
+        i += 1;
+        while (i < script.length && script[i].startsWith("↳")) {
+          replyLines.push(script[i]);
+          i += 1;
+        }
+        choices.push({ optionLine, replyLines });
+      }
+      if (choices.length > 0) {
+        steps.push({ kind: "choice", choices });
+      }
+      continue;
     }
-    choices.push({ optionLine, replyLines });
+
+    if (line.startsWith("Pemain")) {
+      steps.push({ kind: "player", line });
+    } else if (line.startsWith("★")) {
+      steps.push({ kind: "system", line });
+    } else {
+      steps.push({ kind: "npc", line });
+    }
+    i += 1;
   }
-  const outroLines = script.slice(i);
-  return { introLines, choices, outroLines };
+  return steps;
+}
+
+function extractPlayerReplyPreview(line: string): string {
+  const colonIdx = line.indexOf(":");
+  if (colonIdx === -1) return line;
+  return line.slice(colonIdx + 1).trim();
 }
 
 export class DialogueOverlay {
@@ -44,7 +70,9 @@ export class DialogueOverlay {
   private npcRole = "";
   private dialogues: DialogueEntry[] = [];
   private activeDialogueIndex = 0;
-  private selectedChoiceIdx: number | null = null;
+  private steps: DialogueStep[] = [];
+  private cursor = 0;
+  private revealedItems: RevealedItem[] = [];
   private loading = false;
   private statusMessage = "";
   private statusIsError = false;
@@ -78,7 +106,9 @@ export class DialogueOverlay {
     this.loading = true;
     this.statusMessage = "";
     this.statusIsError = false;
-    this.selectedChoiceIdx = null;
+    this.steps = [];
+    this.cursor = 0;
+    this.revealedItems = [];
     GameSessionStore.setModalOpen(true);
     this.render();
 
@@ -89,6 +119,7 @@ export class DialogueOverlay {
       ]);
       this.dialogues = dialogueRes.dialogues;
       this.activeDialogueIndex = this.pickDefaultDialogueIndex();
+      this.initActiveDialogueConversation();
     } catch (err) {
       this.statusMessage = err instanceof ApiError ? err.message : "Gagal memuat dialog NPC.";
       this.statusIsError = true;
@@ -103,6 +134,64 @@ export class DialogueOverlay {
     this.isOpen = false;
     this.root.style.display = "none";
     GameSessionStore.setModalOpen(false);
+  }
+
+  private initActiveDialogueConversation(): void {
+    const active = this.dialogues[this.activeDialogueIndex];
+    this.steps = active ? parseScriptToSteps(active.script) : [];
+    this.cursor = 0;
+    this.revealedItems = [];
+    // Show only the opening NPC line first; wait for player answer/continue before loading more.
+    this.revealNextTurn();
+  }
+
+  private revealNextTurn(): void {
+    if (this.cursor >= this.steps.length) return;
+    const step = this.steps[this.cursor];
+    if (step.kind === "choice") return;
+
+    this.revealedItems.push({ kind: step.kind, text: step.line });
+    this.cursor += 1;
+
+    // Attach any immediate system milestone line ("★ ...") to the turn that triggered it.
+    if (this.cursor < this.steps.length && this.steps[this.cursor].kind === "system") {
+      const sys = this.steps[this.cursor];
+      if (sys.kind === "system") {
+        this.revealedItems.push({ kind: "system", text: sys.line });
+        this.cursor += 1;
+      }
+    }
+  }
+
+  private handlePlayerReplyStep(): void {
+    if (this.cursor >= this.steps.length) return;
+    const step = this.steps[this.cursor];
+    if (step.kind !== "player") return;
+
+    // Player answers first, then NPC's immediate response appears.
+    this.revealedItems.push({ kind: "player", text: step.line });
+    this.cursor += 1;
+    this.revealNextTurn();
+    this.render();
+  }
+
+  private handleChoiceSelection(choice: ParsedChoice): void {
+    if (this.cursor >= this.steps.length) return;
+    const step = this.steps[this.cursor];
+    if (step.kind !== "choice") return;
+
+    this.revealedItems.push({ kind: "player", text: `Pemain: ${choice.optionLine.replace(/^Opsi\s+[A-Z]:\s*/, "")}` });
+    for (const reply of choice.replyLines) {
+      this.revealedItems.push({ kind: "choice-reply", text: reply });
+    }
+    this.cursor += 1;
+    this.render();
+  }
+
+  private handleAdvanceNpcTurn(): void {
+    if (this.cursor >= this.steps.length) return;
+    this.revealNextTurn();
+    this.render();
   }
 
   private pickDefaultDialogueIndex(): number {
@@ -178,8 +267,59 @@ export class DialogueOverlay {
     }
   }
 
+  private canReportToNpc(): { allowed: boolean; reason?: string } {
+    const activeQuests = GameSessionStore.questProgress.filter((q) => q.status === "in_progress");
+    const matchingTalkQuest = activeQuests.find((q) =>
+      q.objectives.some(
+        (o) =>
+          o.type === QuestObjectiveType.TALK_TO_NPC &&
+          (!o.targetId || o.targetId === this.npcId) &&
+          o.currentCount < o.requiredCount,
+      ),
+    );
+    if (!matchingTalkQuest) {
+      const hasOtherActiveForNpc = activeQuests.some((q) => q.npcId === this.npcId);
+      return {
+        allowed: false,
+        reason: hasOtherActiveForNpc
+          ? "Selesaikan seluruh objektif quest aktif terlebih dahulu."
+          : "Terima quest yang aktif terlebih dahulu sebelum melapor.",
+      };
+    }
+
+    const unfinishedPrerequisite = matchingTalkQuest.objectives.find(
+      (o) => o.type !== QuestObjectiveType.TALK_TO_NPC && o.currentCount < o.requiredCount,
+    );
+    if (unfinishedPrerequisite) {
+      return {
+        allowed: false,
+        reason: `Quest ${matchingTalkQuest.questId} belum beres (${unfinishedPrerequisite.type} ${unfinishedPrerequisite.currentCount}/${unfinishedPrerequisite.requiredCount}).`,
+      };
+    }
+    return { allowed: true };
+  }
+
+  private getQuestLockReason(def: QuestDefinition): string | null {
+    const activeQuest = GameSessionStore.questProgress.find(
+      (q) => q.status === "in_progress" && q.questId !== def.id,
+    );
+    if (activeQuest) {
+      return `Selesaikan "${activeQuest.questId}" dulu`;
+    }
+    const check = canStartQuest(def, GameSessionStore.questProgress);
+    if (!check.allowed) {
+      return check.reason ?? "Quest terkunci";
+    }
+    const level = GameSessionStore.playerState?.progress.level ?? 1;
+    if (def.id === "MQ-10" && level < 10) {
+      return "Butuh Level 10";
+    }
+    return null;
+  }
+
   private async handleCompleteTalk(): Promise<void> {
-    if (this.loading) return;
+    const reportCheck = this.canReportToNpc();
+    if (this.loading || !reportCheck.allowed) return;
     this.loading = true;
     this.statusMessage = "";
     this.statusIsError = false;
@@ -291,7 +431,7 @@ export class DialogueOverlay {
         });
         b.onclick = () => {
           this.activeDialogueIndex = idx;
-          this.selectedChoiceIdx = null;
+          this.initActiveDialogueConversation();
           this.render();
         };
         tabs.appendChild(b);
@@ -306,77 +446,130 @@ export class DialogueOverlay {
       Object.assign(sub.style, { fontSize: "12px", color: "#c2dba8", marginBottom: "8px", fontWeight: "bold" });
       panel.appendChild(sub);
 
-      const parsed = parseDocxScript(active.script);
       const scriptBox = document.createElement("div");
       scriptBox.dataset.testid = "dialogue-script";
       Object.assign(scriptBox.style, {
-        background: "rgba(9, 16, 11, 0.72)",
+        background: "rgba(9, 16, 11, 0.78)",
         border: "1px solid #354e3a",
         borderRadius: "6px",
         padding: "10px 12px",
         fontSize: "12px",
         lineHeight: "1.55",
         marginBottom: "10px",
+        maxHeight: "230px",
+        overflowY: "auto",
       });
 
-      for (const line of parsed.introLines) {
+      this.revealedItems.forEach((item, idx) => {
         const p = document.createElement("div");
-        p.textContent = line;
-        p.style.marginBottom = "4px";
+        p.textContent = item.text;
+        const isLatest = idx === this.revealedItems.length - 1;
+        Object.assign(p.style, {
+          marginBottom: "6px",
+          padding: "5px 8px",
+          borderRadius: "5px",
+          background: isLatest ? "rgba(90, 134, 73, 0.22)" : "transparent",
+          borderLeft: item.kind === "player"
+            ? "3px solid #7fb8d8"
+            : item.kind === "system"
+              ? "3px solid #f0c965"
+              : "3px solid #8cb56e",
+          color: item.kind === "player"
+            ? "#cdeeff"
+            : item.kind === "system"
+              ? "#fae39c"
+              : item.kind === "choice-reply"
+                ? "#d6f2c2"
+                : "#f4f1da",
+        });
         scriptBox.appendChild(p);
-      }
+      });
 
-      if (parsed.choices.length > 0) {
-        const choiceHeader = document.createElement("div");
-        choiceHeader.textContent = "Pilihan Dialog Pemain:";
-        Object.assign(choiceHeader.style, { color: "#f6df8f", marginTop: "8px", marginBottom: "6px", fontWeight: "bold" });
-        scriptBox.appendChild(choiceHeader);
+      panel.appendChild(scriptBox);
+      scriptBox.scrollTop = scriptBox.scrollHeight;
 
-        const choiceButtons = document.createElement("div");
-        Object.assign(choiceButtons.style, { display: "flex", flexDirection: "column", gap: "6px", marginBottom: "8px" });
-        parsed.choices.forEach((choice, idx) => {
+      const nextStep = this.steps[this.cursor];
+      const turnControls = document.createElement("div");
+      turnControls.dataset.testid = "dialogue-turn-controls";
+      Object.assign(turnControls.style, {
+        display: "flex",
+        flexDirection: "column",
+        gap: "6px",
+        marginBottom: "10px",
+      });
+
+      if (nextStep?.kind === "choice") {
+        const prompt = document.createElement("div");
+        prompt.textContent = "Pilih jawabanmu untuk melanjutkan percakapan:";
+        Object.assign(prompt.style, { fontSize: "11px", color: "#f6df8f", fontWeight: "bold" });
+        turnControls.appendChild(prompt);
+
+        nextStep.choices.forEach((choice, idx) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.dataset.testid = `dialogue-choice-${idx}`;
           btn.textContent = choice.optionLine;
-          const selected = this.selectedChoiceIdx === idx;
           Object.assign(btn.style, {
             textAlign: "left",
             padding: "7px 10px",
-            background: selected ? "#4d7640" : "#1d2d22",
+            background: "#26402d",
             color: "#f4f1da",
-            border: `1px solid ${selected ? "#a7d487" : "#4b6951"}`,
+            border: "1px solid #7ba86d",
             borderRadius: "5px",
             cursor: "pointer",
             fontFamily: "monospace",
             fontSize: "12px",
           });
-          btn.onclick = () => {
-            this.selectedChoiceIdx = idx;
-            this.render();
-          };
-          choiceButtons.appendChild(btn);
+          btn.onclick = () => this.handleChoiceSelection(choice);
+          turnControls.appendChild(btn);
         });
-        scriptBox.appendChild(choiceButtons);
-
-        if (this.selectedChoiceIdx !== null && parsed.choices[this.selectedChoiceIdx]) {
-          for (const reply of parsed.choices[this.selectedChoiceIdx].replyLines) {
-            const rp = document.createElement("div");
-            rp.textContent = reply;
-            Object.assign(rp.style, { color: "#ccecb8", marginBottom: "6px", paddingLeft: "8px" });
-            scriptBox.appendChild(rp);
-          }
-        }
+      } else if (nextStep?.kind === "player") {
+        const replyBtn = document.createElement("button");
+        replyBtn.type = "button";
+        replyBtn.dataset.testid = "dialogue-reply-btn";
+        replyBtn.textContent = `Jawab: ${extractPlayerReplyPreview(nextStep.line)}`;
+        Object.assign(replyBtn.style, {
+          textAlign: "left",
+          padding: "8px 12px",
+          background: "#24495c",
+          color: "#e6f7ff",
+          border: "1px solid #72b2d4",
+          borderRadius: "6px",
+          cursor: "pointer",
+          fontFamily: "monospace",
+          fontSize: "12px",
+          fontWeight: "bold",
+        });
+        replyBtn.onclick = () => this.handlePlayerReplyStep();
+        turnControls.appendChild(replyBtn);
+      } else if (nextStep) {
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.dataset.testid = "dialogue-next-btn";
+        nextBtn.textContent = "Lanjut ▶";
+        Object.assign(nextBtn.style, {
+          alignSelf: "flex-end",
+          padding: "7px 14px",
+          background: "#3c6334",
+          color: "#ffffff",
+          border: "1px solid #8cb56e",
+          borderRadius: "6px",
+          cursor: "pointer",
+          fontFamily: "monospace",
+          fontSize: "12px",
+          fontWeight: "bold",
+        });
+        nextBtn.onclick = () => this.handleAdvanceNpcTurn();
+        turnControls.appendChild(nextBtn);
+      } else {
+        const doneNote = document.createElement("div");
+        doneNote.dataset.testid = "dialogue-finished";
+        doneNote.textContent = "Percakapan selesai.";
+        Object.assign(doneNote.style, { fontSize: "11px", color: "#a8c79d" });
+        turnControls.appendChild(doneNote);
       }
 
-      for (const line of parsed.outroLines) {
-        const p = document.createElement("div");
-        p.textContent = line;
-        p.style.marginBottom = "4px";
-        scriptBox.appendChild(p);
-      }
-
-      panel.appendChild(scriptBox);
+      panel.appendChild(turnControls);
     }
 
     const npcQuests = this.getNpcQuests();
@@ -410,30 +603,46 @@ export class DialogueOverlay {
         });
 
         const objSummary = (prog?.objectives ?? def.objectives)
-          .map((o) => `${o.type} ${o.currentCount}/${o.requiredCount}`)
+          .map((o) => `${formatObjectiveLabel(o.type)} ${o.currentCount}/${o.requiredCount}`)
           .join(", ");
         const rewardLabel = def.expReward ? ` (+${def.expReward} EXP)` : "";
         const info = document.createElement("div");
         info.innerHTML = `<strong>${def.id}</strong> — ${def.title}${rewardLabel}<br><span style="color:#a9c79f;">Status: ${status} | ${objSummary}</span>`;
+        if (prog && status === "in_progress") {
+          const clueNote = document.createElement("div");
+          clueNote.textContent = `Clue: ${getActiveQuestClue(prog)}`;
+          Object.assign(clueNote.style, { color: "#f5df96", fontSize: "11px", marginTop: "2px" });
+          info.appendChild(clueNote);
+        }
         row.appendChild(info);
 
         if (status === "not_started") {
+          const lockReason = this.getQuestLockReason(def);
           const startBtn = document.createElement("button");
           startBtn.type = "button";
           startBtn.dataset.testid = `start-quest-${def.id}`;
-          startBtn.textContent = "Terima Quest";
-          startBtn.disabled = this.loading;
+          startBtn.textContent = lockReason ? "Terkunci" : "Terima Quest";
+          startBtn.title = lockReason ?? `Mulai ${def.id}`;
+          startBtn.disabled = this.loading || lockReason !== null;
           Object.assign(startBtn.style, {
             padding: "6px 10px",
-            background: "#4f7d3e",
-            color: "#ffffff",
+            background: lockReason ? "#3a453d" : "#4f7d3e",
+            color: lockReason ? "#aebcae" : "#ffffff",
             border: "none",
             borderRadius: "5px",
-            cursor: "pointer",
+            cursor: lockReason ? "not-allowed" : "pointer",
             fontFamily: "monospace",
             whiteSpace: "nowrap",
+            opacity: lockReason ? "0.7" : "1",
           });
-          startBtn.onclick = () => void this.handleStartQuest(def.id);
+          if (!lockReason) {
+            startBtn.onclick = () => void this.handleStartQuest(def.id);
+          } else {
+            const lockNote = document.createElement("div");
+            lockNote.textContent = lockReason;
+            Object.assign(lockNote.style, { color: "#e5c887", fontSize: "11px", marginTop: "2px" });
+            info.appendChild(lockNote);
+          }
           row.appendChild(startBtn);
         }
 
@@ -443,12 +652,22 @@ export class DialogueOverlay {
       panel.appendChild(questSection);
     }
 
-    const activeDeliveryObjective = npcQuests
-      .filter(({ prog }) => prog?.status === "in_progress")
-      .flatMap(({ prog }) => prog?.objectives ?? [])
-      .find((o) => o.type === "DELIVER_ITEM" && (!o.targetId || o.targetId === this.npcId) && o.currentCount < o.requiredCount);
+    const activeDeliveryQuest = npcQuests
+      .map(({ prog }) => prog)
+      .find((prog) =>
+        prog?.status === "in_progress" &&
+        prog.objectives.some(
+          (o) => o.type === "DELIVER_ITEM" && (!o.targetId || o.targetId === this.npcId) && o.currentCount < o.requiredCount,
+        ),
+      );
+    const activeDeliveryObjective = activeDeliveryQuest?.objectives.find(
+      (o) => o.type === "DELIVER_ITEM" && (!o.targetId || o.targetId === this.npcId) && o.currentCount < o.requiredCount,
+    );
 
-    if (activeDeliveryObjective) {
+    if (activeDeliveryQuest && activeDeliveryObjective) {
+      const unfinishedFarmingStep = activeDeliveryQuest.objectives.find(
+        (o) => o.type !== "DELIVER_ITEM" && o.currentCount < o.requiredCount,
+      );
       const cropItems = new Set(GameSessionStore.catalog.items.filter((i) => i.kind === "crop").map((i) => i.id));
       const harvestedInBag = (GameSessionStore.playerState?.inventory ?? []).filter((i) => cropItems.has(i.itemId) && i.quantity > 0);
       const remaining = Math.max(1, activeDeliveryObjective.requiredCount - activeDeliveryObjective.currentCount);
@@ -471,7 +690,12 @@ export class DialogueOverlay {
       dTitle.style.fontWeight = "bold";
       deliverSection.appendChild(dTitle);
 
-      if (harvestedInBag.length === 0) {
+      if (unfinishedFarmingStep) {
+        const waitMsg = document.createElement("div");
+        waitMsg.textContent = `Selesaikan ${formatObjectiveLabel(unfinishedFarmingStep.type)} (${unfinishedFarmingStep.currentCount}/${unfinishedFarmingStep.requiredCount}) di Kebun [F] sampai panen sebelum menyerahkan hasil panen.`;
+        waitMsg.style.color = "#e5c887";
+        deliverSection.appendChild(waitMsg);
+      } else if (harvestedInBag.length === 0) {
         const emptyMsg = document.createElement("div");
         emptyMsg.textContent = "Belum ada hasil panen di tas. Panen tanaman di Area Ladang terlebih dahulu.";
         emptyMsg.style.color = "#c7d8bb";
@@ -505,23 +729,43 @@ export class DialogueOverlay {
       panel.appendChild(deliverSection);
     }
 
+    const reportCheck = this.canReportToNpc();
     const footer = document.createElement("div");
-    Object.assign(footer.style, { display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "12px" });
+    Object.assign(footer.style, {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: "10px",
+      flexWrap: "wrap",
+      marginTop: "12px",
+    });
+
+    const reportHint = document.createElement("div");
+    reportHint.dataset.testid = "npc-talk-hint";
+    reportHint.textContent = reportCheck.allowed
+      ? "Quest siap dilaporkan!"
+      : (reportCheck.reason ?? "Quest belum selesai.");
+    Object.assign(reportHint.style, {
+      fontSize: "11px",
+      color: reportCheck.allowed ? "#b9f09f" : "#c7b99b",
+    });
+    footer.appendChild(reportHint);
 
     const talkBtn = document.createElement("button");
     talkBtn.type = "button";
     talkBtn.dataset.testid = "npc-talk-btn";
-    talkBtn.disabled = this.loading;
+    talkBtn.disabled = this.loading || !reportCheck.allowed;
     talkBtn.textContent = this.loading ? "Menyimpan..." : "Lapor / Selesaikan Bicara";
     Object.assign(talkBtn.style, {
       padding: "9px 14px",
-      background: "#4f7d3e",
-      color: "#ffffff",
+      background: reportCheck.allowed ? "#4f7d3e" : "#3a453d",
+      color: reportCheck.allowed ? "#ffffff" : "#aebcae",
       border: "none",
       borderRadius: "6px",
-      cursor: "pointer",
+      cursor: reportCheck.allowed ? "pointer" : "not-allowed",
       fontFamily: "monospace",
       fontWeight: "bold",
+      opacity: reportCheck.allowed ? "1" : "0.55",
     });
     talkBtn.onclick = () => void this.handleCompleteTalk();
     footer.appendChild(talkBtn);

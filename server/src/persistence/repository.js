@@ -426,15 +426,30 @@ export class Repository {
 
       const active = this.db.prepare("SELECT quest_id AS questId,progress_data AS progressData FROM quest_progress WHERE user_id=? AND status='in_progress'").all(userId);
       let maxRemaining = 0;
+      let blockedByFarmingStep = false;
       for (const row of active) {
         const objectives = row.progressData ? JSON.parse(row.progressData) : [];
+        const hasDelivery = objectives.some(
+          obj => obj.type === 'DELIVER_ITEM' && (!obj.targetId || obj.targetId === npcId) && obj.currentCount < obj.requiredCount,
+        );
+        if (!hasDelivery) continue;
+        if (objectives.some(obj => obj.type !== 'DELIVER_ITEM' && obj.currentCount < obj.requiredCount)) {
+          blockedByFarmingStep = true;
+          continue;
+        }
         for (const obj of objectives) {
           if (obj.type === 'DELIVER_ITEM' && (!obj.targetId || obj.targetId === npcId)) {
             maxRemaining = Math.max(maxRemaining, Math.max(0, obj.requiredCount - obj.currentCount));
           }
         }
       }
-      if (maxRemaining <= 0) throw new ConflictError('No active delivery quest requires crops for this NPC');
+      if (maxRemaining <= 0) {
+        throw new ConflictError(
+          blockedByFarmingStep
+            ? 'Complete planting and harvesting objectives before delivering crops to this NPC'
+            : 'No active delivery quest requires crops for this NPC',
+        );
+      }
 
       const deliverQty = Math.min(quantity, maxRemaining);
       this.#consumeInventoryItem(userId, itemId, deliverQty);

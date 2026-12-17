@@ -7,8 +7,10 @@ import meadowQuestsData from "@/data/villages/meadow-windmill/quests.json";
 import { updateCropGrowth } from "@/features/farming/CropGrowth";
 import { clearWitheredPlot, harvestCrop, plantCrop, tillSoil, waterCrop } from "@/features/farming/FarmingActions";
 import { addItem, removeItem } from "@/features/inventory/InventoryManager";
+import { expForAction } from "@/features/progression/ExperienceSystem";
 import { grantExp } from "@/features/progression/LevelSystem";
-import { applyQuestAction, canStartQuest, createQuestProgress, type QuestActionEvent } from "@/features/quest/QuestManager";
+import { applyQuestAction, canStartQuest, createQuestProgress, getPreviousMainQuestId, type QuestActionEvent } from "@/features/quest/QuestManager";
+import { canAccessVillage, getVillageRequiredLevel } from "@/features/village/VillageUnlock";
 import type { CropDefinition, FarmPlotState } from "@/types/crop.types";
 import { QuestObjectiveType, type QuestDefinition, type QuestProgress } from "@/types/quest.types";
 import { SeededRandom } from "@/utils/random";
@@ -205,12 +207,20 @@ class LocalGameBackendImpl {
     const env = this.readEnvelope();
     advanceClockAndCrops(env);
     syncUnlockedSeeds(env.state);
+    if (!canAccessVillage(env.state.progress.currentVillage, env.state.progress.level)) {
+      env.state.progress.currentVillage = "meadow-windmill";
+      env.state.progress.posX = 0;
+      env.state.progress.posY = 0;
+    }
     this.writeEnvelope(env);
     return structuredClone(env.state);
   }
 
   savePosition(posX: number, posY: number, currentVillage: "meadow-windmill" | "hidden-oasis"): { ok: boolean; savedAt: number } {
     const env = this.readEnvelope();
+    if (!canAccessVillage(currentVillage, env.state.progress.level)) {
+      throw new LocalConflictError(409, `Hidden Oasis terbuka pada Level ${getVillageRequiredLevel(currentVillage)}`);
+    }
     advanceClockAndCrops(env);
     env.state.progress.posX = posX;
     env.state.progress.posY = posY;
@@ -256,6 +266,16 @@ class LocalGameBackendImpl {
       return { ok: true, questId, alreadyStarted: true };
     }
 
+    const otherActive = env.state.quests.find((q) => q.status === "in_progress" && q.questId !== questId);
+    if (otherActive) {
+      throw new LocalConflictError(409, `Selesaikan quest aktif "${otherActive.questId}" terlebih dahulu sebelum menerima quest lain.`);
+    }
+
+    const prevId = getPreviousMainQuestId(def.id);
+    if (prevId && env.state.quests.find((q) => q.questId === prevId)?.status !== "completed") {
+      throw new LocalConflictError(409, `Harus menyelesaikan ${prevId} terlebih dahulu sebelum mengambil ${def.id}.`);
+    }
+
     const lockCheck = canStartQuest(def, env.state.quests);
     if (!lockCheck.allowed) {
       throw new LocalConflictError(409, lockCheck.reason ?? "Quest terkunci oleh quest aktif NPC.");
@@ -289,6 +309,17 @@ class LocalGameBackendImpl {
       throw new LocalConflictError(404, "NPC tidak tersedia di Meadow Windmill.");
     }
     const env = this.readEnvelope();
+    const readyToReport = env.state.quests.some(
+      (q) =>
+        q.status === "in_progress" &&
+        q.objectives.every((o) => o.type === QuestObjectiveType.TALK_TO_NPC || o.currentCount >= o.requiredCount) &&
+        q.objectives.some(
+          (o) => o.type === QuestObjectiveType.TALK_TO_NPC && (!o.targetId || o.targetId === npcId) && o.currentCount < o.requiredCount,
+        ),
+    );
+    if (!readyToReport) {
+      throw new LocalConflictError(409, "Belum ada quest aktif yang siap dilaporkan kepada NPC ini.");
+    }
     const { completedQuests, expAwarded } = progressQuests(env, {
       type: QuestObjectiveType.TALK_TO_NPC,
       targetId: npcId,
@@ -303,7 +334,10 @@ class LocalGameBackendImpl {
   tillSoil(plotId: string): ActionResponse {
     const env = this.readEnvelope();
     const existing = env.state.farmPlots.find((p) => p.plotId === plotId);
-    if (existing?.tilled) {
+    const hasActiveTillQuest = env.state.quests.some(
+      (q) => q.status === "in_progress" && q.objectives.some((o) => o.type === QuestObjectiveType.TILL_SOIL && o.currentCount < o.requiredCount),
+    );
+    if (existing?.tilled && !(hasActiveTillQuest && existing.status === "empty")) {
       throw new LocalConflictError(409, "Plot is already tilled");
     }
     const nextPlot = tillSoil(
@@ -403,9 +437,10 @@ class LocalGameBackendImpl {
       throw new LocalConflictError(409, err instanceof Error ? err.message : "Tanaman belum siap dipanen.");
     }
 
+    const harvestExp = expForAction("HARVEST_CROP", 1);
     env.state.farmPlots = env.state.farmPlots.map((p) => (p.plotId === plotId ? result.plot : p));
     env.state.inventory = addItem(env.state.inventory, result.harvestedItemId, result.quantity).inventory;
-    applyExpAndLevel(env, 10);
+    applyExpAndLevel(env, harvestExp);
     const { completedQuests, expAwarded: questExp } = progressQuests(env, {
       type: QuestObjectiveType.HARVEST_CROP,
       targetId: crop.id,
@@ -417,7 +452,7 @@ class LocalGameBackendImpl {
       harvestedItemId: result.harvestedItemId,
       quantity: result.quantity,
       completedQuests,
-      expAwarded: 10 + questExp,
+      expAwarded: harvestExp + questExp,
     };
   }
 
@@ -442,15 +477,34 @@ class LocalGameBackendImpl {
     const env = this.readEnvelope();
 
     let maxRemaining = 0;
+    let blockedByFarmingStep = false;
     for (const q of env.state.quests) {
       if (q.status !== "in_progress") continue;
+      const hasMatchingDelivery = q.objectives.some(
+        (obj) => obj.type === QuestObjectiveType.DELIVER_ITEM && (!obj.targetId || obj.targetId === npcId) && obj.currentCount < obj.requiredCount,
+      );
+      if (!hasMatchingDelivery) continue;
+      const unfinishedPrerequisite = q.objectives.some(
+        (obj) => obj.type !== QuestObjectiveType.DELIVER_ITEM && obj.currentCount < obj.requiredCount,
+      );
+      if (unfinishedPrerequisite) {
+        blockedByFarmingStep = true;
+        continue;
+      }
       for (const obj of q.objectives) {
         if (obj.type === QuestObjectiveType.DELIVER_ITEM && (!obj.targetId || obj.targetId === npcId)) {
           maxRemaining = Math.max(maxRemaining, Math.max(0, obj.requiredCount - obj.currentCount));
         }
       }
     }
-    if (maxRemaining <= 0) throw new LocalConflictError(409, "Tidak ada quest pengiriman aktif untuk NPC ini.");
+    if (maxRemaining <= 0) {
+      throw new LocalConflictError(
+        409,
+        blockedByFarmingStep
+          ? "Selesaikan tahap tanam dan panen pada quest aktif terlebih dahulu sebelum menyerahkan hasil panen."
+          : "Tidak ada quest pengiriman aktif untuk NPC ini.",
+      );
+    }
 
     const deliverQty = Math.min(quantity, maxRemaining);
     const owned = env.state.inventory.find((i) => i.itemId === itemId)?.quantity ?? 0;

@@ -31,3 +31,21 @@ test('quest definitions reject objective counters outside valid bounds', () => {
   assert.doesNotThrow(() => validateQuestDefinition(quest));
   assert.throws(() => validateQuestDefinition({ ...quest, objectives: [{ ...quest.objectives[0], currentCount: 4 }] }), /currentCount/);
 });
+
+test('main quests must be taken sequentially from MQ-01 through MQ-10', () => {
+  assert.equal(canStartQuest({ id: 'MQ-01', questType: 'main', npcId: 'elder-rowan' }, []).allowed, true);
+  assert.equal(canStartQuest({ id: 'MQ-02', questType: 'main', npcId: 'lily' }, []).allowed, false);
+  assert.equal(canStartQuest({ id: 'MQ-03', questType: 'main', npcId: 'lily' }, [
+    { questId: 'MQ-01', questType: 'main', npcId: 'elder-rowan', status: 'completed', objectives: [] },
+  ]).allowed, false);
+
+  const mq1And2Done = [
+    { questId: 'MQ-01', questType: 'main', npcId: 'elder-rowan', status: 'completed', objectives: [] },
+    { questId: 'MQ-02', questType: 'main', npcId: 'lily', status: 'completed', objectives: [] },
+  ];
+  assert.equal(canStartQuest({ id: 'MQ-03', questType: 'main', npcId: 'lily' }, mq1And2Done).allowed, true);
+  assert.equal(canStartQuest({ id: 'MQ-04', questType: 'main', npcId: 'elder-rowan' }, mq1And2Done).allowed, false);
+
+  // Active MQ-01 blocks starting MQ-02 or MQ-04 even on different NPCs.
+  assert.equal(canStartQuest({ id: 'MQ-02', questType: 'main', npcId: 'lily' }, [active('MQ-01', 'main', 'elder-rowan')]).allowed, false);
+});

@@ -72,8 +72,21 @@ class PhaserRuntimeContractTests(unittest.TestCase):
         self.assertIn("dvf_auth_session", storage)
         self.assertNotIn("farmPlots", storage)
         self.assertIn("createMeadowCollisions", world)
+        self.assertIn('layerData.name === "HOUSE"', world)
+        self.assertIn("setCollisionByExclusion([-1])", world)
         self.assertIn("createMeadowNpcs", world)
         self.assertIn("createMeadowFarmPlots", world)
+        self.assertIn("canAccessVillage", world)
+        self.assertIn("VILLAGE_UNLOCK_LEVELS", self.read("src/game/config/constants.ts"))
+        dialogue = self.read("src/ui/dialogue/DialogueOverlay.ts")
+        self.assertIn("parseScriptToSteps", dialogue)
+        self.assertIn("dialogue-reply-btn", dialogue)
+        self.assertIn("dialogue-next-btn", dialogue)
+        self.assertIn("canReportToNpc", dialogue)
+        self.assertIn("getQuestLockReason", dialogue)
+        ui = self.read("src/game/scenes/UIScene.ts")
+        self.assertIn("getActiveQuestClue", ui)
+        self.assertIn("getStartQuestClue", ui)
 
 
 if __name__ == "__main__":

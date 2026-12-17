@@ -23,4 +23,10 @@ test('official Meadow Windmill MQ-01..MQ-10 have source-backed IDs, titles, EXP,
   }
   assert.equal(quests.find(q=>q.id==='MQ-06').objectives[0].requiredCount,30);
   assert.equal(quests.find(q=>q.id==='MQ-10').unlocksVillage,undefined);
+  for (const id of ['MQ-03', 'MQ-04', 'MQ-07']) {
+    const q = quests.find(x => x.id === id);
+    assert.ok(q.objectives.some(o => o.type === 'HARVEST_CROP'), `${id} must require HARVEST_CROP`);
+    const deliver = q.objectives.find(o => o.type === 'DELIVER_ITEM');
+    assert.ok(deliver && deliver.targetId === q.npcId, `${id} must require delivering harvested crop to ${q.npcId}`);
+  }
 });

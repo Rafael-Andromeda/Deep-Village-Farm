@@ -38,7 +38,9 @@ test('HTTP auth, persistence, and admin role isolation',async t=>{
   assert.ok(dialogue[0].script.includes('Opsi A: “Saya sudah tidak sabar mulai berkebun!”'));
   r=await fetch(`http://127.0.0.1:${port}/player/dialogue?npcId=amara`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);assert.equal((await r.json()).dialogues.length,0);
   r=await post('/player/quest/start',{questId:'MQ-10'},playerToken);assert.equal(r.status,409);
+  r=await post('/player/quest/start',{questId:'MQ-02'},playerToken);assert.equal(r.status,409);
   r=await post('/player/quest/start',{questId:'MQ-01'},playerToken);assert.equal(r.status,201);
+  r=await post('/player/quest/start',{questId:'MQ-02'},playerToken);assert.equal(r.status,409);
   r=await post('/player/npc/talk',{npcId:'amara',eventId:'http-oasis-talk-001'},playerToken);assert.equal(r.status,404);
   r=await post('/player/npc/talk',{npcId:'elder-rowan',eventId:'http-talk-001'},playerToken);assert.equal(r.status,200);const talkResult=await r.json();assert.deepEqual(talkResult.completedQuests,[{questId:'MQ-01',expReward:100}]);assert.equal(talkResult.expAwarded,100);
   r=await post('/player/npc/talk',{npcId:'elder-rowan',eventId:'http-talk-001'},playerToken);assert.equal((await r.json()).duplicate,true);
@@ -77,13 +79,15 @@ test('HTTP auth, persistence, and admin role isolation',async t=>{
   r=await post('/admin/players/2/set-exp',{exp:250},adminToken);assert.equal(r.status,200);
   r=await fetch(`http://127.0.0.1:${port}/admin/players/2`,{headers:{authorization:`Bearer ${adminToken}`}});assert.equal(r.status,200);assert.equal((await r.json()).expLog.length,4);
   r=await post('/player/save',{posX:4,posY:8,currentVillage:'invalid-area'},playerToken);assert.equal(r.status,400);
+  r=await post('/player/save',{posX:4,posY:8,currentVillage:'hidden-oasis'},playerToken);assert.equal(r.status,409);
+  r=await post('/admin/players/2/set-level',{level:10},adminToken);assert.equal(r.status,200);
   r=await post('/player/save',{posX:4,posY:8,currentVillage:'hidden-oasis',level:99,inventory:[{itemId:'seed-x',quantity:999}]},playerToken);assert.equal(r.status,200);
-  r=await fetch(`http://127.0.0.1:${port}/player/load`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);const loaded=(await r.json()).state;assert.ok(!loaded.inventory.some(i=>i.itemId==='seed-x'));assert.equal(loaded.inventory.find(i=>i.itemId==='seed-carrot')?.quantity,5);assert.equal(loaded.progress.level,4);assert.equal(loaded.progress.currentExp,250);assert.equal(loaded.progress.posX,4);assert.equal(loaded.progress.currentVillage,'hidden-oasis');
+  r=await fetch(`http://127.0.0.1:${port}/player/load`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,200);const loaded=(await r.json()).state;assert.ok(!loaded.inventory.some(i=>i.itemId==='seed-x'));assert.equal(loaded.inventory.find(i=>i.itemId==='seed-carrot')?.quantity,5);assert.equal(loaded.progress.level,10);assert.equal(loaded.progress.currentExp,0);assert.equal(loaded.progress.posX,4);assert.equal(loaded.progress.currentVillage,'hidden-oasis');
   // Logout persists the final position while refusing to accept client-owned progression.
   r=await post('/auth/logout',{posX:17,posY:23,currentVillage:'meadow-windmill',level:999,inventory:[{itemId:'forged',quantity:500}]},playerToken);assert.equal(r.status,200);
   const persistedDb=new DatabaseSync(join(dir,'game.db'),{readOnly:true});
   const finalProgress=persistedDb.prepare('SELECT pos_x AS x,pos_y AS y,level,current_village AS village FROM player_progress WHERE user_id=2').get();
-  assert.deepEqual({...finalProgress},{x:17,y:23,level:4,village:'meadow-windmill'});persistedDb.close();
+  assert.deepEqual({...finalProgress},{x:17,y:23,level:10,village:'meadow-windmill'});persistedDb.close();
   r=await fetch(`http://127.0.0.1:${port}/player/load`,{headers:{authorization:`Bearer ${playerToken}`}});assert.equal(r.status,401);
   // Login is rate-limited per remote address and endpoint; rejected attempts expose Retry-After.
   let rateLimited;

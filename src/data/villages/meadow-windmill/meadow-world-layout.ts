@@ -27,8 +27,8 @@ export interface MeadowFarmPlotSpec {
 }
 
 export const MEADOW_DEFAULT_SPAWN = {
-  x: 39 * 16 + 8,
-  y: 28 * 16 + 8,
+  x: 40 * 16,
+  y: 29 * 16 + 8,
 };
 
 /**
@@ -66,12 +66,14 @@ export const MEADOW_BUILDING_COLLIDERS: TileColliderRect[] = [
   { id: "plaza-hedge-east", label: "Plaza East Hedge", tileX: 52, tileY: 11, tileWidth: 2, tileHeight: 17 },
   { id: "plaza-hedge-sw", label: "Plaza South-West Hedge", tileX: 28, tileY: 27, tileWidth: 10, tileHeight: 1 },
   { id: "plaza-hedge-se", label: "Plaza South-East Hedge", tileX: 42, tileY: 27, tileWidth: 10, tileHeight: 1 },
-  { id: "east-garden-n-top", label: "East Garden North Fence", tileX: 62, tileY: 0, tileWidth: 18, tileHeight: 1 },
-  { id: "east-garden-n-west", label: "East Garden North West Fence", tileX: 62, tileY: 3, tileWidth: 1, tileHeight: 11 },
-  { id: "east-garden-n-bottom", label: "East Garden North Bottom Fence", tileX: 63, tileY: 13, tileWidth: 17, tileHeight: 1 },
-  { id: "east-garden-s-top", label: "East Garden South Top Fence", tileX: 62, tileY: 17, tileWidth: 18, tileHeight: 1 },
-  { id: "east-garden-s-west", label: "East Garden South West Fence", tileX: 62, tileY: 18, tileWidth: 1, tileHeight: 11 },
-  { id: "east-garden-s-bottom", label: "East Garden South Bottom Fence", tileX: 63, tileY: 28, tileWidth: 17, tileHeight: 1 },
+  { id: "east-garden-n-top", label: "East Garden North Fence", tileX: 62, tileY: 0, tileWidth: 18, tileHeight: 2 },
+  { id: "east-garden-n-nw-post", label: "East Garden North Gate Post N", tileX: 62, tileY: 2, tileWidth: 1, tileHeight: 2 },
+  { id: "east-garden-n-sw-post", label: "East Garden North Gate Post S", tileX: 62, tileY: 10, tileWidth: 1, tileHeight: 4 },
+  { id: "east-garden-n-bottom", label: "East Garden North Bottom Fence", tileX: 63, tileY: 12, tileWidth: 17, tileHeight: 2 },
+  { id: "east-garden-s-top", label: "East Garden South Top Fence", tileX: 62, tileY: 16, tileWidth: 18, tileHeight: 2 },
+  { id: "east-garden-s-nw-post", label: "East Garden South Gate Post N", tileX: 62, tileY: 18, tileWidth: 1, tileHeight: 2 },
+  { id: "east-garden-s-sw-post", label: "East Garden South Gate Post S", tileX: 62, tileY: 25, tileWidth: 1, tileHeight: 4 },
+  { id: "east-garden-s-bottom", label: "East Garden South Bottom Fence", tileX: 63, tileY: 27, tileWidth: 17, tileHeight: 2 },
   { id: "meadow-lake", label: "Meadow Lake", tileX: 50, tileY: 41, tileWidth: 20, tileHeight: 15 },
 ];
 
@@ -98,10 +100,10 @@ export const MEADOW_NPC_PLACEMENTS_PROVISIONAL: ProvisionalNpcPlacement[] = [
     role: "Young Farmer",
     spriteKey: "npc-cewe-petani",
     idleFrame: 0,
-    x: 43 * 16 + 8,
-    y: 36 * 16 + 8,
+    x: 61 * 16 + 8,
+    y: 14 * 16 + 8,
     provisional: true,
-    note: "PROVISIONAL placement beside the 10-plot Meadow farm field matching MQ-02/MQ-03.",
+    note: "PROVISIONAL placement beside the East Garden entrance matching MQ-02/MQ-03.",
   },
   {
     npcId: "bram",
@@ -132,19 +134,39 @@ export const MEADOW_NPC_PLACEMENTS_PROVISIONAL: ProvisionalNpcPlacement[] = [
     spriteKey: "npc-cowok-blankonan",
     idleFrame: 0,
     x: 27 * 16 + 8,
-    y: 45 * 16 + 8,
+    y: 46 * 16 + 8,
     provisional: true,
-    note: "PROVISIONAL placement near south farm fence matching MQ-07 appearance.",
+    note: "PROVISIONAL placement on road south of farm fence matching MQ-07 appearance.",
   },
 ];
 
-// Open meadow field immediately east of the south path, clear of trees and lake.
-export const MEADOW_FARM_ZONE = {
-  x: 45 * 16 - 4,
-  y: 36 * 16 - 4,
-  width: 7 * 16 + 4,
-  height: 3 * 16 + 12,
-};
+export interface FarmEntranceZone {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// Entrances (fence openings) into the East Garden crop fields in Meadow Windmill.
+export const MEADOW_FARM_ENTRANCE_ZONES: FarmEntranceZone[] = [
+  {
+    id: "east-garden-north-gate",
+    x: 60 * 16 + 4,
+    y: 4 * 16,
+    width: 4 * 16,
+    height: 6 * 16,
+  },
+  {
+    id: "east-garden-south-gate",
+    x: 60 * 16 + 4,
+    y: 20 * 16,
+    width: 4 * 16,
+    height: 5 * 16,
+  },
+];
+
+export const MEADOW_FARM_ZONE = MEADOW_FARM_ENTRANCE_ZONES[0];
 
 export const MEADOW_FARM_PLOTS: MeadowFarmPlotSpec[] = [
   { plotId: "meadow:plot:1", label: "Petak 1", x: 726, y: 586 },

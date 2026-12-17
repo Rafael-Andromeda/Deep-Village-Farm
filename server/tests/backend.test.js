@@ -336,6 +336,7 @@ test('full authoritative farming and delivery loop (plant, water, harvest, regro
   db.prepare('UPDATE player_progress SET game_minute_elapsed=game_minute_elapsed+30 WHERE user_id=?').run(id);
   const harvest=repo.harvestCropAndProgressQuest({userId:id,eventId:'harvest-1',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
   assert.equal(harvest.harvestedItemId,'carrot');
+  assert.equal(harvest.expAwarded,10);
   assert.equal(repo.loadState(id).inventory.find(i=>i.itemId==='carrot').quantity,1);
   assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').status,'empty');
 
@@ -351,11 +352,47 @@ test('full authoritative farming and delivery loop (plant, water, harvest, regro
   repo.plantCropAndProgressQuest({userId:id,eventId:'plant-2',plotId:'meadow:plot:1',seedId:'seed-tomato',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
   repo.waterCropAndProgressQuest({userId:id,eventId:'water-2',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
   db.prepare('UPDATE player_progress SET game_minute_elapsed=game_minute_elapsed+30 WHERE user_id=?').run(id);
-  repo.harvestCropAndProgressQuest({userId:id,eventId:'harvest-2',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  const regrowHarvest=repo.harvestCropAndProgressQuest({userId:id,eventId:'harvest-2',plotId:'meadow:plot:1',crops,seeds,questDefinitions:quests,nextExpThreshold,gameMinutesPerRealSecond:0});
+  assert.equal(regrowHarvest.expAwarded,10);
   assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').status,'growing');
   assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').harvestCountSinceReplant,1);
 
   db.prepare("UPDATE farm_plots SET status='withered' WHERE user_id=? AND plot_id='meadow:plot:1'").run(id);
   repo.clearWitheredPlot({userId:id,eventId:'clear-1',plotId:'meadow:plot:1'});
   assert.equal(repo.loadState(id).farmPlots.find(p=>p.plotId==='meadow:plot:1').status,'empty');
+});
+
+test('planting/harvest quest rejects delivery before harvest and completes only after delivering to quest NPC',t=>{
+  const {db,repo}=fixture(t);
+  const id=repo.createUser({username:'harvest-then-deliver',passwordHash:'hash'});
+  const crops=[{id:'carrot',displayName:'Carrot',village:'meadow-windmill',seedItemId:'seed-carrot',harvestItemId:'carrot',growthStages:2,stageDurationMinutes:[10,10],waterRequiredPerStage:1,witherIfNotWateredHours:24,regrowable:false}];
+  const seeds=[{id:'seed-carrot',cropId:'carrot',displayName:'Carrot Seed',unlockLevel:1}];
+  const items=[{id:'seed-carrot',displayName:'Carrot Seed',kind:'seed'},{id:'carrot',displayName:'Carrot',kind:'crop'}];
+  const mq3={id:'MQ-03',questType:'main',npcId:'lily',objectives:[
+    {type:'PLANT_CROP',requiredCount:1,currentCount:0},
+    {type:'WATER_CROP',requiredCount:1,currentCount:0},
+    {type:'HARVEST_CROP',requiredCount:1,currentCount:0},
+    {type:'DELIVER_ITEM',targetId:'lily',requiredCount:1,currentCount:0},
+  ],expReward:100};
+  const nextExpThreshold=(l,p)=>l===2?175:p+50;
+
+  // Give player an existing carrot in inventory to verify they cannot skip planting/harvesting MQ-03.
+  repo.spawnItem(id,'carrot',1);
+  repo.spawnItem(id,'seed-carrot',1);
+  repo.tillPlotAndProgressQuest({userId:id,eventId:'t1',plotId:'meadow:plot:1',questDefinitions:[mq3],nextExpThreshold,seedDefinitions:seeds});
+  assert.equal(repo.startQuest(id,mq3,{seeds}).started,true);
+  assert.throws(()=>repo.deliverItemAndProgressQuest({userId:id,eventId:'d-early',npcId:'lily',itemId:'carrot',quantity:1,items,seeds,questDefinitions:[mq3],nextExpThreshold}),/Complete planting and harvesting/);
+
+  repo.plantCropAndProgressQuest({userId:id,eventId:'p1',plotId:'meadow:plot:1',seedId:'seed-carrot',crops,seeds,questDefinitions:[mq3],nextExpThreshold,gameMinutesPerRealSecond:0});
+  repo.waterCropAndProgressQuest({userId:id,eventId:'w1',plotId:'meadow:plot:1',crops,seeds,questDefinitions:[mq3],nextExpThreshold,gameMinutesPerRealSecond:0});
+  assert.equal(repo.loadState(id).quests.find(q=>q.questId==='MQ-03').status,'in_progress');
+
+  db.prepare('UPDATE player_progress SET game_minute_elapsed=game_minute_elapsed+30 WHERE user_id=?').run(id);
+  repo.harvestCropAndProgressQuest({userId:id,eventId:'h1',plotId:'meadow:plot:1',crops,seeds,questDefinitions:[mq3],nextExpThreshold,gameMinutesPerRealSecond:0});
+  // Still in_progress until delivered to Lily
+  assert.equal(repo.loadState(id).quests.find(q=>q.questId==='MQ-03').status,'in_progress');
+
+  const delivered=repo.deliverItemAndProgressQuest({userId:id,eventId:'d-ok',npcId:'lily',itemId:'carrot',quantity:1,items,seeds,questDefinitions:[mq3],nextExpThreshold});
+  assert.equal(delivered.completedQuests[0].questId,'MQ-03');
+  assert.equal(repo.loadState(id).quests.find(q=>q.questId==='MQ-03').status,'completed');
 });

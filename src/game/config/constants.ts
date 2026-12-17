@@ -16,6 +16,11 @@ export const VILLAGES = {
   HIDDEN_OASIS: "hidden-oasis",
 } as const;
 
+export const VILLAGE_UNLOCK_LEVELS: Record<(typeof VILLAGES)[keyof typeof VILLAGES], number> = {
+  [VILLAGES.MEADOW_WINDMILL]: 1,
+  [VILLAGES.HIDDEN_OASIS]: 10,
+};
+
 export const ACTIVE_MAP_KEY = VILLAGES.MEADOW_WINDMILL;
 
 export const PLAYER_SPEED = 90; // px/s
